@@ -1,0 +1,60 @@
+# mcp-diff
+
+[![CI](https://github.com/h4-labs/mcp-diff/actions/workflows/ci.yml/badge.svg)](https://github.com/h4-labs/mcp-diff/actions/workflows/ci.yml)
+
+**Zero-dependency pure-Go (`CGO_ENABLED=0`) snapshot & rug-pull drift auditor for Model Context Protocol (MCP) registries, local client configs, and `tools/list` schemas.**
+
+`mcp-diff` runs completely offline against two JSON snapshots and never prints raw secret values from local client configs or registry manifests.
+
+## What It Detects
+
+| Rule | Severity | Description |
+|---|---|---|
+| `MCP-DIFF-001` | `HIGH` | Remote MCP endpoint or local server URL added or silently changed |
+| `MCP-DIFF-002` | `HIGH` | Transport downgraded (`streamable-http` → `sse`) or scheme downgraded (`https://` → `http://`) |
+| `MCP-DIFF-003` | `HIGH` | New credential-like header, query param, or env var declared without `isSecret: true` |
+| `MCP-DIFF-004` | `MEDIUM` | Immutable `@sha256:` package pin removed or new unpinned OCI image added |
+| `MCP-DIFF-005` | `HIGH` / `CRITICAL` | Tool definition/schema digest changed (potential rug pull); `CRITICAL` when prompt-override or exfiltration indicators are introduced |
+| `MCP-DIFF-006` | `MEDIUM` / `HIGH` | Local `stdio` MCP server command/arguments added or changed (`HIGH` on shell wrappers, `curl\|sh`, `NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`) |
+| `MCP-DIFF-007` | `LOW` | Source repository provenance URL changed or removed |
+
+## Supported Formats (Auto-Detected)
+
+1. **Official MCP Registry snapshots** (`{"servers": [{"server": {...}}]}` or flat array)
+2. **Local client configs** (`{"mcpServers": {...}}` and OpenCode `{"mcp": {...}}`)
+3. **`tools/list` snapshots** (`{"tools": [{"name", "description", "inputSchema"}]}`) with canonical key-order-independent SHA-256 hashing
+
+## Install
+
+```bash
+# Homebrew (macOS / Linux)
+brew tap h4-labs/tap
+brew install mcp-diff
+
+# Scoop (Windows)
+scoop bucket add h4-labs https://github.com/h4-labs/scoop-bucket
+scoop install h4-labs/mcp-diff
+
+# Go
+go install github.com/h4-labs/mcp-diff/cmd/mcp-diff@latest
+```
+
+## Quick Start
+
+```bash
+# Offline synthetic demo
+mcp-diff demo
+
+# Compare two snapshots and gate CI on HIGH/CRITICAL drift
+mcp-diff diff --format markdown before.json after.json
+mcp-diff diff --format sarif --out mcp-diff.sarif --fail-on high before.json after.json
+```
+
+## Honest Limits
+
+- Prompt-injection detection (`MCP-DIFF-005`) uses deterministic phrase matching and will miss novel or obfuscated social engineering phrasing.
+- `mcp-diff` compares snapshots offline; it does not contact remote MCP servers directly.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

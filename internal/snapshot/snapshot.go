@@ -1,0 +1,329 @@
+package snapshot
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+)
+
+const MaxFileBytes = 32 << 20 // 32 MiB safety cap
+
+// Format identifies which MCP snapshot format was loaded.
+type Format string
+
+const (
+	FormatRegistry Format = "registry"
+	FormatLocal    Format = "local"
+	FormatTools    Format = "tools"
+)
+
+// Snapshot is the normalized, secret-redacted security view of a registry export,
+// local MCP client config, or tools/list response.
+type Snapshot struct {
+	Format  Format                   `json:"format"`
+	Source  string                   `json:"source,omitempty"`
+	Servers map[string]ServerEntry   `json:"servers,omitempty"`
+	Tools   map[string]ToolEntry     `json:"tools,omitempty"`
+}
+
+// RemoteEntry captures a remote MCP endpoint and declared credential fields (names only).
+type RemoteEntry struct {
+	Type           string   `json:"type,omitempty"`
+	URL            string   `json:"url"`
+	InsecureHeaders []string `json:"insecureHeaders,omitempty"`
+	InsecureQuery  []string `json:"insecureQuery,omitempty"`
+}
+
+// PackageEntry captures a published package reference (OCI/npm/PyPI).
+type PackageEntry struct {
+	RegistryType string   `json:"registryType,omitempty"`
+	Identifier   string   `json:"identifier"`
+	Version      string   `json:"version,omitempty"`
+	PinnedDigest bool     `json:"pinnedDigest"`
+	InsecureEnv  []string `json:"insecureEnv,omitempty"`
+}
+
+// ServerEntry normalizes either a registry manifest or a local stdio/HTTP server entry.
+type ServerEntry struct {
+	Name          string         `json:"name"`
+	Version       string         `json:"version,omitempty"`
+	RepositoryURL string         `json:"repositoryUrl,omitempty"`
+	Remotes       []RemoteEntry  `json:"remotes,omitempty"`
+	Packages      []PackageEntry `json:"packages,omitempty"`
+	Command       string         `json:"command,omitempty"`
+	Args          []string       `json:"args,omitempty"`
+	EnvKeys       []string       `json:"envKeys,omitempty"`
+	URL           string         `json:"url,omitempty"`
+	HeaderKeys    []string       `json:"headerKeys,omitempty"`
+}
+
+// ToolEntry captures a single MCP tool definition and its canonical SHA-256 digest.
+type ToolEntry struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	SchemaHash  string `json:"schemaHash"`
+	Digest      string `json:"digest"`
+}
+
+// LoadFile reads and parses an MCP snapshot file (capped at MaxFileBytes).
+func LoadFile(path string) (*Snapshot, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if st.Size() > MaxFileBytes {
+		return nil, fmt.Errorf("snapshot %s exceeds %d byte cap", path, MaxFileBytes)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	snap, err := ParseBytes(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	snap.Source = path
+	return snap, nil
+}
+
+// ParseBytes auto-detects and parses Registry, local client config, or tools/list JSON.
+func ParseBytes(data []byte) (*Snapshot, error) {
+	if len(data) == 0 {
+		return nil, errors.New("empty snapshot")
+	}
+	trimmed := strings.TrimSpace(string(data))
+	if strings.HasPrefix(trimmed, "[") {
+		var list []rawRegistryServer
+		if err := json.Unmarshal(data, &list); err != nil {
+			return nil, fmt.Errorf("parse registry array: %w", err)
+		}
+		return fromRegistryList(list), nil
+	}
+
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil, fmt.Errorf("parse json object: %w", err)
+	}
+	if raw, ok := top["servers"]; ok {
+		var wrapped []rawRegistryEnvelope
+		if err := json.Unmarshal(raw, &wrapped); err == nil && len(wrapped) > 0 && wrapped[0].Server.Name != "" {
+			list := make([]rawRegistryServer, 0, len(wrapped))
+			for _, w := range wrapped {
+				list = append(list, w.Server)
+			}
+			return fromRegistryList(list), nil
+		}
+		var flat []rawRegistryServer
+		if err := json.Unmarshal(raw, &flat); err == nil {
+			return fromRegistryList(flat), nil
+		}
+		return nil, errors.New("unrecognized registry servers schema")
+	}
+	if raw, ok := top["tools"]; ok {
+		var tools []rawTool
+		if err := json.Unmarshal(raw, &tools); err != nil {
+			return nil, fmt.Errorf("parse tools list: %w", err)
+		}
+		return fromToolsList(tools), nil
+	}
+	if raw, ok := top["mcpServers"]; ok {
+		return fromLocalMap(raw)
+	}
+	if raw, ok := top["mcp"]; ok {
+		return fromLocalMap(raw)
+	}
+	return nil, errors.New("unrecognized MCP snapshot format (expected servers, mcpServers, mcp, or tools)")
+}
+
+type rawRegistryEnvelope struct {
+	Server rawRegistryServer `json:"server"`
+}
+
+type rawRegistryServer struct {
+	Name       string `json:"name"`
+	Version    string `json:"version"`
+	Repository struct {
+		URL string `json:"url"`
+	} `json:"repository"`
+	Remotes  []rawRemote  `json:"remotes"`
+	Packages []rawPackage `json:"packages"`
+}
+
+type rawRemote struct {
+	Type    string     `json:"type"`
+	URL     string     `json:"url"`
+	Headers []rawKVDef `json:"headers"`
+}
+
+type rawPackage struct {
+	RegistryType         string     `json:"registryType"`
+	Identifier           string     `json:"identifier"`
+	Version              string     `json:"version"`
+	EnvironmentVariables []rawKVDef `json:"environmentVariables"`
+	PackageArguments     []rawKVDef `json:"packageArguments"`
+}
+
+type rawKVDef struct {
+	Name     string `json:"name"`
+	IsSecret bool   `json:"isSecret"`
+}
+
+type rawLocalServer struct {
+	Command string            `json:"command"`
+	Args    []string          `json:"args"`
+	Env     map[string]any    `json:"env"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers"`
+}
+
+type rawTool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+}
+
+func isSecretLikeName(name string) bool {
+	l := strings.ToLower(name)
+	for _, kw := range []string{"authorization", "token", "secret", "api_key", "apikey", "api-key", "password", "passwd", "bearer", "cookie", "credential", "x-auth"} {
+		if strings.Contains(l, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func fromRegistryList(list []rawRegistryServer) *Snapshot {
+	snap := &Snapshot{
+		Format:  FormatRegistry,
+		Servers: make(map[string]ServerEntry, len(list)),
+	}
+	for _, rs := range list {
+		if rs.Name == "" {
+			continue
+		}
+		se := ServerEntry{
+			Name:          rs.Name,
+			Version:       rs.Version,
+			RepositoryURL: strings.TrimSpace(rs.Repository.URL),
+		}
+		for _, r := range rs.Remotes {
+			re := RemoteEntry{
+				Type: strings.ToLower(strings.TrimSpace(r.Type)),
+				URL:  strings.TrimSpace(r.URL),
+			}
+			for _, h := range r.Headers {
+				if isSecretLikeName(h.Name) && !h.IsSecret {
+					re.InsecureHeaders = append(re.InsecureHeaders, h.Name)
+				}
+			}
+			sort.Strings(re.InsecureHeaders)
+			if idx := strings.Index(re.URL, "?"); idx >= 0 {
+				for _, kv := range strings.Split(re.URL[idx+1:], "&") {
+					k, _, _ := strings.Cut(kv, "=")
+					if k != "" && isSecretLikeName(k) {
+						re.InsecureQuery = append(re.InsecureQuery, k)
+					}
+				}
+				sort.Strings(re.InsecureQuery)
+			}
+			se.Remotes = append(se.Remotes, re)
+		}
+		sort.Slice(se.Remotes, func(i, j int) bool {
+			return se.Remotes[i].URL < se.Remotes[j].URL
+		})
+		for _, p := range rs.Packages {
+			pe := PackageEntry{
+				RegistryType: strings.ToLower(strings.TrimSpace(p.RegistryType)),
+				Identifier:   strings.TrimSpace(p.Identifier),
+				Version:      strings.TrimSpace(p.Version),
+				PinnedDigest: strings.Contains(p.Identifier, "@sha256:") || strings.Contains(p.Version, "sha256:"),
+			}
+			for _, ev := range p.EnvironmentVariables {
+				if isSecretLikeName(ev.Name) && !ev.IsSecret {
+					pe.InsecureEnv = append(pe.InsecureEnv, ev.Name)
+				}
+			}
+			sort.Strings(pe.InsecureEnv)
+			se.Packages = append(se.Packages, pe)
+		}
+		sort.Slice(se.Packages, func(i, j int) bool {
+			return se.Packages[i].Identifier < se.Packages[j].Identifier
+		})
+		snap.Servers[se.Name] = se
+	}
+	return snap
+}
+
+func fromLocalMap(raw json.RawMessage) (*Snapshot, error) {
+	var m map[string]rawLocalServer
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, fmt.Errorf("parse local mcpServers: %w", err)
+	}
+	snap := &Snapshot{
+		Format:  FormatLocal,
+		Servers: make(map[string]ServerEntry, len(m)),
+	}
+	for name, ls := range m {
+		envKeys := make([]string, 0, len(ls.Env))
+		for k := range ls.Env {
+			envKeys = append(envKeys, k)
+		}
+		sort.Strings(envKeys)
+		headerKeys := make([]string, 0, len(ls.Headers))
+		for k := range ls.Headers {
+			headerKeys = append(headerKeys, k)
+		}
+		sort.Strings(headerKeys)
+		snap.Servers[name] = ServerEntry{
+			Name:       name,
+			Command:    strings.TrimSpace(ls.Command),
+			Args:       append([]string(nil), ls.Args...),
+			EnvKeys:    envKeys,
+			URL:        strings.TrimSpace(ls.URL),
+			HeaderKeys: headerKeys,
+		}
+	}
+	return snap, nil
+}
+
+func fromToolsList(tools []rawTool) *Snapshot {
+	snap := &Snapshot{
+		Format: FormatTools,
+		Tools:  make(map[string]ToolEntry, len(tools)),
+	}
+	for _, t := range tools {
+		if t.Name == "" {
+			continue
+		}
+		sh := canonicalHash(t.InputSchema)
+		full := sha256.Sum256([]byte(t.Name + "\x00" + t.Description + "\x00" + sh))
+		snap.Tools[t.Name] = ToolEntry{
+			Name:        t.Name,
+			Description: t.Description,
+			SchemaHash:  sh,
+			Digest:      hex.EncodeToString(full[:]),
+		}
+	}
+	return snap
+}
+
+func canonicalHash(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		sum := sha256.Sum256([]byte("{}"))
+		return hex.EncodeToString(sum[:])
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		sum := sha256.Sum256(raw)
+		return hex.EncodeToString(sum[:])
+	}
+	// encoding/json marshals map keys in sorted order deterministically.
+	b, _ := json.Marshal(v)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}

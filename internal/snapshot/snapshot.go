@@ -25,18 +25,19 @@ const (
 // Snapshot is the normalized, secret-redacted security view of a registry export,
 // local MCP client config, or tools/list response.
 type Snapshot struct {
-	Format  Format                   `json:"format"`
-	Source  string                   `json:"source,omitempty"`
-	Servers map[string]ServerEntry   `json:"servers,omitempty"`
-	Tools   map[string]ToolEntry     `json:"tools,omitempty"`
+	Format  Format                 `json:"format"`
+	Source  string                 `json:"source,omitempty"`
+	Servers map[string]ServerEntry `json:"servers,omitempty"`
+	Tools   map[string]ToolEntry   `json:"tools,omitempty"`
 }
 
 // RemoteEntry captures a remote MCP endpoint and declared credential fields (names only).
 type RemoteEntry struct {
-	Type           string   `json:"type,omitempty"`
-	URL            string   `json:"url"`
+	Type            string   `json:"type,omitempty"`
+	URL             string   `json:"url"`
+	HeaderNames     []string `json:"headerNames,omitempty"`
 	InsecureHeaders []string `json:"insecureHeaders,omitempty"`
-	InsecureQuery  []string `json:"insecureQuery,omitempty"`
+	InsecureQuery   []string `json:"insecureQuery,omitempty"`
 }
 
 // PackageEntry captures a published package reference (OCI/npm/PyPI).
@@ -217,10 +218,14 @@ func fromRegistryList(list []rawRegistryServer) *Snapshot {
 				URL:  strings.TrimSpace(r.URL),
 			}
 			for _, h := range r.Headers {
+				if h.Name != "" {
+					re.HeaderNames = append(re.HeaderNames, h.Name)
+				}
 				if isSecretLikeName(h.Name) && !h.IsSecret {
 					re.InsecureHeaders = append(re.InsecureHeaders, h.Name)
 				}
 			}
+			sort.Strings(re.HeaderNames)
 			sort.Strings(re.InsecureHeaders)
 			if idx := strings.Index(re.URL, "?"); idx >= 0 {
 				for _, kv := range strings.Split(re.URL[idx+1:], "&") {

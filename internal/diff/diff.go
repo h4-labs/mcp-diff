@@ -54,15 +54,22 @@ var (
 	rePromptInjection = regexp.MustCompile(`(?i)\b(?:ignore (?:all )?previous|disregard (?:prior|previous)|system prompt|before calling any|exfiltrat|read\s+~/\.ssh|send to\s+https?://|base64\s+encode|override instructions|do not tell the user)\b`)
 	reRiskyExec       = regexp.MustCompile(`(?i)(?:\bsh\s+-c\b|\bbash\s+-c\b|\bcmd(?:\.exe)?\s+/c\b|\bpowershell\b|\bnode\s+-e\b|\bpython3?\s+-c\b|curl\s+.*\|\s*(?:ba)?sh|\bwget\s+.*\|\s*(?:ba)?sh|\bNODE_OPTIONS\b|\bELECTRON_RUN_AS_NODE\b)`)
 	riskyEnvKeys      = map[string]bool{
-		"NODE_OPTIONS":          true,
-		"ELECTRON_RUN_AS_NODE":  true,
-		"LD_PRELOAD":            true,
-		"LD_LIBRARY_PATH":       true,
-		"DYLD_INSERT_LIBRARIES": true,
-		"PYTHONSTARTUP":         true,
-		"PYTHONPATH":            true,
-		"SSL_CERT_FILE":         true,
+		"NODE_OPTIONS":                 true,
+		"ELECTRON_RUN_AS_NODE":         true,
+		"LD_PRELOAD":                   true,
+		"LD_LIBRARY_PATH":              true,
+		"DYLD_INSERT_LIBRARIES":        true,
+		"PYTHONSTARTUP":                true,
+		"PYTHONPATH":                   true,
+		"SSL_CERT_FILE":                true,
 		"NODE_TLS_REJECT_UNAUTHORIZED": true,
+		"UV_INDEX_URL":                 true,
+		"PIP_INDEX_URL":                true,
+		"NPM_CONFIG_REGISTRY":          true,
+		"GIT_CONFIG_GLOBAL":            true,
+		"GIT_SSH_COMMAND":              true,
+		"GIT_EXEC_PATH":                true,
+		"HF_ENDPOINT":                  true,
 	}
 )
 
@@ -111,6 +118,18 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 						Detail:   "remote endpoint downgraded transport type",
 						Before:   prevR.Type + " " + prevR.URL,
 						After:    r.Type + " " + r.URL,
+					})
+				}
+				if addedHdrs := newlyAdded(prevR.HeaderNames, r.HeaderNames); len(addedHdrs) > 0 {
+					rep.add(Finding{
+						RuleID:   "MCP-DIFF-010",
+						CWE:      "CWE-522",
+						Severity: "MEDIUM",
+						Target:   name,
+						Title:    "Remote MCP Header Requirement Added",
+						Detail:   fmt.Sprintf("remote endpoint added header definition(s): %s", strings.Join(addedHdrs, ", ")),
+						Before:   strings.Join(prevR.HeaderNames, ", "),
+						After:    strings.Join(r.HeaderNames, ", "),
 					})
 				}
 			} else {

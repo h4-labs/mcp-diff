@@ -17,6 +17,8 @@
 | `MCP-DIFF-005` | `HIGH` / `CRITICAL` | Tool definition/schema digest changed (potential rug pull); `CRITICAL` when prompt-override or exfiltration indicators are introduced |
 | `MCP-DIFF-006` | `MEDIUM` / `HIGH` | Local `stdio` MCP server command/arguments added or changed (`HIGH` on shell wrappers, `curl\|sh`, `NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`) |
 | `MCP-DIFF-007` | `LOW` | Source repository provenance URL changed or removed |
+| `MCP-DIFF-008` | `MEDIUM` / `HIGH` | New env var key added to local MCP server (`HIGH` for `NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `PYTHONSTARTUP`, `PYTHONPATH`, `NODE_TLS_REJECT_UNAUTHORIZED`, `SSL_CERT_FILE`) |
+| `MCP-DIFF-009` | `LOW` / `MEDIUM` | MCP tool added (`MEDIUM`) or removed (`LOW`) in `tools/list` snapshots |
 
 ## Supported Formats (Auto-Detected)
 

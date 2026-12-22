@@ -53,6 +53,17 @@ func (r *DiffReport) add(f Finding) {
 var (
 	rePromptInjection = regexp.MustCompile(`(?i)\b(?:ignore (?:all )?previous|disregard (?:prior|previous)|system prompt|before calling any|exfiltrat|read\s+~/\.ssh|send to\s+https?://|base64\s+encode|override instructions|do not tell the user)\b`)
 	reRiskyExec       = regexp.MustCompile(`(?i)(?:\bsh\s+-c\b|\bbash\s+-c\b|\bcmd(?:\.exe)?\s+/c\b|\bpowershell\b|\bnode\s+-e\b|\bpython3?\s+-c\b|curl\s+.*\|\s*(?:ba)?sh|\bwget\s+.*\|\s*(?:ba)?sh|\bNODE_OPTIONS\b|\bELECTRON_RUN_AS_NODE\b)`)
+	riskyEnvKeys      = map[string]bool{
+		"NODE_OPTIONS":          true,
+		"ELECTRON_RUN_AS_NODE":  true,
+		"LD_PRELOAD":            true,
+		"LD_LIBRARY_PATH":       true,
+		"DYLD_INSERT_LIBRARIES": true,
+		"PYTHONSTARTUP":         true,
+		"PYTHONPATH":            true,
+		"SSL_CERT_FILE":         true,
+		"NODE_TLS_REJECT_UNAUTHORIZED": true,
+	}
 )
 
 // Compare computes deterministic security drift findings between before and after snapshots.
@@ -227,7 +238,28 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 				After:    fullAfter,
 			})
 		}
-		// 4. Repository provenance drift
+		// 4. Local env key drift (names only — never prints values)
+		if addedEnv := newlyAdded(prev.EnvKeys, cur.EnvKeys); len(addedEnv) > 0 {
+			sev := "MEDIUM"
+			title := "New Environment Variable Added to Local MCP Server"
+			for _, k := range addedEnv {
+				if riskyEnvKeys[strings.ToUpper(k)] {
+					sev = "HIGH"
+					title = "High-Risk Runtime Environment Variable Added to Local MCP Server"
+					break
+				}
+			}
+			rep.add(Finding{
+				RuleID:   "MCP-DIFF-008",
+				CWE:      "CWE-426",
+				Severity: sev,
+				Target:   name,
+				Title:    title,
+				Detail:   "added env keys: " + strings.Join(addedEnv, ", "),
+				After:    strings.Join(addedEnv, ", "),
+			})
+		}
+		// 5. Repository provenance drift
 		if prev.RepositoryURL != "" && prev.RepositoryURL != cur.RepositoryURL {
 			title := "MCP Repository URL Changed"
 			if cur.RepositoryURL == "" {
@@ -329,6 +361,16 @@ func compareTools(rep *DiffReport, before, after map[string]snapshot.ToolEntry) 
 					Detail:   "newly added tool description matches prompt-override or exfiltration indicator",
 					After:    truncate(cur.Description, 140),
 				})
+			} else {
+				rep.add(Finding{
+					RuleID:   "MCP-DIFF-009",
+					CWE:      "CWE-269",
+					Severity: "MEDIUM",
+					Target:   name,
+					Title:    "New MCP Tool Added",
+					Detail:   "tool was not present in baseline tools/list snapshot (digest " + shortHash(cur.Digest) + ")",
+					After:    truncate(cur.Description, 120),
+				})
 			}
 			continue
 		}
@@ -354,6 +396,27 @@ func compareTools(rep *DiffReport, before, after map[string]snapshot.ToolEntry) 
 			After:    truncate(cur.Description, 120),
 		})
 	}
+	for _, name := range sortedToolKeys(before) {
+		if _, ok := after[name]; !ok {
+			rep.add(Finding{
+				RuleID:   "MCP-DIFF-009",
+				CWE:      "CWE-269",
+				Severity: "LOW",
+				Target:   name,
+				Title:    "MCP Tool Removed",
+				Detail:   "tool was present in baseline tools/list snapshot but removed in current snapshot",
+			})
+		}
+	}
+}
+
+func sortedToolKeys(m map[string]snapshot.ToolEntry) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func remoteURLMap(list []snapshot.RemoteEntry) map[string]snapshot.RemoteEntry {

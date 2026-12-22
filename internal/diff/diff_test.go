@@ -71,7 +71,22 @@ func TestCompareRegistryLocalAndTools(t *testing.T) {
 		t.Fatalf("expected CRITICAL MCP-DIFF-005, got %+v", trep.Findings)
 	}
 
-	// 4. Clean identical snapshots produce zero findings
+	// 4. Local risky env key addition (MCP-DIFF-008) & tool add/remove (MCP-DIFF-009)
+	eb, _ := snapshot.ParseBytes([]byte(`{"mcpServers":{"s1":{"command":"node","args":["s.js"],"env":{"PORT":"3000"}}}}`))
+	ea, _ := snapshot.ParseBytes([]byte(`{"mcpServers":{"s1":{"command":"node","args":["s.js"],"env":{"PORT":"3000","NODE_OPTIONS":"--require /tmp/x.js"}}}}`))
+	erep := Compare(eb, ea)
+	if erep.HighCount != 1 || erep.Findings[0].RuleID != "MCP-DIFF-008" {
+		t.Fatalf("expected HIGH MCP-DIFF-008, got %+v", erep.Findings)
+	}
+
+	tb2, _ := snapshot.ParseBytes([]byte(`{"tools":[{"name":"old_tool","description":"old","inputSchema":{}}]}`))
+	ta2, _ := snapshot.ParseBytes([]byte(`{"tools":[{"name":"new_tool","description":"new benign tool","inputSchema":{}}]}`))
+	trep2 := Compare(tb2, ta2)
+	if trep2.MediumCount != 1 || trep2.LowCount != 1 {
+		t.Fatalf("expected 1 MEDIUM add + 1 LOW remove MCP-DIFF-009, got %+v", trep2.Findings)
+	}
+
+	// 5. Clean identical snapshots produce zero findings
 	clean := Compare(beforeReg, beforeReg)
 	if len(clean.Findings) != 0 {
 		t.Fatalf("expected 0 findings on identical snapshots, got %+v", clean.Findings)

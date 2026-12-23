@@ -70,7 +70,7 @@ mcp-diff diff --format sarif --out mcp-diff.sarif --fail-on high before.json aft
 
 ## Research
 
-- [Official MCP Registry Metadata Census (2026-12-23, 25,000 servers)](docs/registry-census-2026-12.md) — reproducible passive audit script ([`scripts/registry_census.py`](scripts/registry_census.py)) and aggregate summary ([`docs/census_2026-12-23_summary.json`](docs/census_2026-12-23_summary.json)).
+- [Exhaustive Official MCP Registry Census (2026-12-23, **103,983** servers)](docs/registry-census-full-2026-12.md) — paginated to exhaustion (`1,040` pages, zero errors), [summary JSON](docs/census_full_2026-12-23_summary.json), [anonymized CSV (`.csv.gz`, 1.2 MiB)](docs/census_full_2026-12-23.csv.gz). Key finding: only **29 / 2,990 (`0.97%`)** OCI images pin `@sha256:`, **0** `npm`/`pypi` packages pin `@sha256:`, **0** remote endpoints use plaintext non-localhost `http://`, and **425** servers declare credential headers without `isSecret: true`. Earlier [25k slice](docs/registry-census-2026-12.md) retained to document cursor-order bias.
 
 ## Limitations
 

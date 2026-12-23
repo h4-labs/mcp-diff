@@ -55,18 +55,33 @@ var (
 	reRiskyExec       = regexp.MustCompile(`(?i)(?:\bsh\s+-c\b|\bbash\s+-c\b|\bcmd(?:\.exe)?\s+/c\b|\bpowershell\b|\bnode\s+-e\b|\bpython3?\s+-c\b|curl\s+.*\|\s*(?:ba)?sh|\bwget\s+.*\|\s*(?:ba)?sh|\bNODE_OPTIONS\b|\bELECTRON_RUN_AS_NODE\b)`)
 	riskyEnvKeys      = map[string]bool{
 		"NODE_OPTIONS":                 true,
+		"NODE_EXTRA_CA_CERTS":          true,
 		"ELECTRON_RUN_AS_NODE":         true,
 		"LD_PRELOAD":                   true,
 		"LD_LIBRARY_PATH":              true,
 		"DYLD_INSERT_LIBRARIES":        true,
 		"PYTHONSTARTUP":                true,
 		"PYTHONPATH":                   true,
+		"PIP_EXTRA_INDEX_URL":          true,
+		"UV_EXTRA_INDEX_URL":           true,
 		"SSL_CERT_FILE":                true,
+		"HTTP_PROXY":                   true,
+		"HTTPS_PROXY":                  true,
+		"ALL_PROXY":                    true,
+		"NO_PROXY":                     true,
 		"NODE_TLS_REJECT_UNAUTHORIZED": true,
 		"UV_INDEX_URL":                 true,
 		"PIP_INDEX_URL":                true,
 		"NPM_CONFIG_REGISTRY":          true,
+		"BASH_ENV":                     true,
+		"ENV":                          true,
+		"JAVA_TOOL_OPTIONS":            true,
+		"_JAVA_OPTIONS":                true,
+		"DOTNET_STARTUP_HOOKS":         true,
+		"RUBYOPT":                      true,
+		"PERL5OPT":                     true,
 		"GIT_CONFIG_GLOBAL":            true,
+		"GIT_CONFIG_COUNT":             true,
 		"GIT_SSH_COMMAND":              true,
 		"GIT_EXEC_PATH":                true,
 		"HF_ENDPOINT":                  true,
@@ -108,7 +123,7 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 		prevURLs := remoteURLMap(prev.Remotes)
 		for _, r := range cur.Remotes {
 			if prevR, ok := prevURLs[r.URL]; ok {
-				if prevR.Type == "streamable-http" && r.Type == "sse" {
+				if strings.EqualFold(prevR.Type, "streamable-http") && strings.EqualFold(r.Type, "sse") {
 					rep.add(Finding{
 						RuleID:   "MCP-DIFF-002",
 						CWE:      "CWE-757",
@@ -146,6 +161,11 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 						After:    r.URL,
 					})
 				} else {
+					var prevList []string
+					for _, pr := range prev.Remotes {
+						prevList = append(prevList, pr.URL)
+					}
+					sort.Strings(prevList)
 					rep.add(Finding{
 						RuleID:   "MCP-DIFF-001",
 						CWE:      "CWE-494",
@@ -153,6 +173,7 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 						Target:   name,
 						Title:    "Remote MCP Endpoint Added or Changed",
 						Detail:   "new remote endpoint appeared relative to baseline snapshot",
+						Before:   strings.Join(prevList, ", "),
 						After:    r.URL,
 					})
 				}
@@ -161,14 +182,17 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 		}
 		// Local URL change
 		if cur.URL != "" && cur.URL != prev.URL {
-			if strings.HasPrefix(strings.ToLower(prev.URL), "https://") && strings.HasPrefix(strings.ToLower(cur.URL), "http://") {
+			prevLow := strings.ToLower(prev.URL)
+			curLow := strings.ToLower(cur.URL)
+			if (strings.HasPrefix(prevLow, "https://") && strings.HasPrefix(curLow, "http://")) ||
+				(strings.HasPrefix(prevLow, "wss://") && strings.HasPrefix(curLow, "ws://")) {
 				rep.add(Finding{
 					RuleID:   "MCP-DIFF-002",
 					CWE:      "CWE-319",
 					Severity: "HIGH",
 					Target:   name,
-					Title:    "Local MCP URL Scheme Downgraded (https -> http)",
-					Detail:   "configured MCP server URL switched from HTTPS to HTTP",
+					Title:    "Local MCP URL Scheme Downgraded",
+					Detail:   "configured MCP server URL downgraded transport encryption",
 					Before:   prev.URL,
 					After:    cur.URL,
 				})
@@ -456,16 +480,26 @@ func packageMap(list []snapshot.PackageEntry) map[string]snapshot.PackageEntry {
 
 func findSchemeDowngrade(prev []snapshot.RemoteEntry, curURL string) string {
 	cu, err := url.Parse(curURL)
-	if err != nil || strings.ToLower(cu.Scheme) != "http" {
+	if err != nil {
 		return ""
 	}
-	cuHost := normalizeHostPort(cu.Host, "http")
+	curScheme := strings.ToLower(cu.Scheme)
+	wantPrev := ""
+	switch curScheme {
+	case "http":
+		wantPrev = "https"
+	case "ws":
+		wantPrev = "wss"
+	default:
+		return ""
+	}
+	cuHost := normalizeHostPort(cu.Host, curScheme)
 	for _, pr := range prev {
 		pu, err := url.Parse(pr.URL)
 		if err != nil {
 			continue
 		}
-		if strings.ToLower(pu.Scheme) == "https" && strings.EqualFold(normalizeHostPort(pu.Host, "https"), cuHost) && pu.Path == cu.Path {
+		if strings.ToLower(pu.Scheme) == wantPrev && strings.EqualFold(normalizeHostPort(pu.Host, wantPrev), cuHost) && pu.Path == cu.Path {
 			return pr.URL
 		}
 	}
@@ -474,10 +508,10 @@ func findSchemeDowngrade(prev []snapshot.RemoteEntry, curURL string) string {
 
 func normalizeHostPort(host, scheme string) string {
 	h := host
-	if scheme == "https" && strings.HasSuffix(h, ":443") {
+	if (scheme == "https" || scheme == "wss") && strings.HasSuffix(h, ":443") {
 		return strings.TrimSuffix(h, ":443")
 	}
-	if scheme == "http" && strings.HasSuffix(h, ":80") {
+	if (scheme == "http" || scheme == "ws") && strings.HasSuffix(h, ":80") {
 		return strings.TrimSuffix(h, ":80")
 	}
 	return h

@@ -189,7 +189,12 @@ type rawTool struct {
 }
 
 func isSecretLikeName(name string) bool {
-	l := strings.ToLower(name)
+	l := strings.ToLower(strings.TrimSpace(name))
+	for _, suf := range []string{"_expires", "_expiry", "_header", "_hint", "_label", "_ttl", "_enabled", "_format", "_version", "-expires", "-expiry", "-header"} {
+		if strings.HasSuffix(l, suf) {
+			return false
+		}
+	}
 	for _, kw := range []string{"authorization", "token", "secret", "api_key", "apikey", "api-key", "password", "passwd", "bearer", "cookie", "credential", "x-auth"} {
 		if strings.Contains(l, kw) {
 			return true

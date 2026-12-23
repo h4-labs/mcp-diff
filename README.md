@@ -19,7 +19,7 @@
 | `MCP-DIFF-007` | `LOW` | Source repository provenance URL changed or removed |
 | `MCP-DIFF-008` | `MEDIUM` / `HIGH` | New env var key added to local MCP server (`HIGH` for `NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `PYTHONSTARTUP`, `PYTHONPATH`, `NODE_TLS_REJECT_UNAUTHORIZED`, `SSL_CERT_FILE`) |
 | `MCP-DIFF-009` | `LOW` / `MEDIUM` | MCP tool added (`MEDIUM`) or removed (`LOW`) in `tools/list` snapshots |
-| `MCP-DIFF-010` | `MEDIUM` | `CWE-522` | Remote MCP header definition added relative to baseline (names only; never leaks values) |
+| `MCP-DIFF-010` | `MEDIUM` | Remote MCP header definition added relative to baseline (`CWE-522`, names only; never leaks values) |
 
 ## Supported Formats (Auto-Detected)
 

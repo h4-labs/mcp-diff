@@ -459,16 +459,28 @@ func findSchemeDowngrade(prev []snapshot.RemoteEntry, curURL string) string {
 	if err != nil || strings.ToLower(cu.Scheme) != "http" {
 		return ""
 	}
+	cuHost := normalizeHostPort(cu.Host, "http")
 	for _, pr := range prev {
 		pu, err := url.Parse(pr.URL)
 		if err != nil {
 			continue
 		}
-		if strings.ToLower(pu.Scheme) == "https" && strings.EqualFold(pu.Host, cu.Host) && pu.Path == cu.Path {
+		if strings.ToLower(pu.Scheme) == "https" && strings.EqualFold(normalizeHostPort(pu.Host, "https"), cuHost) && pu.Path == cu.Path {
 			return pr.URL
 		}
 	}
 	return ""
+}
+
+func normalizeHostPort(host, scheme string) string {
+	h := host
+	if scheme == "https" && strings.HasSuffix(h, ":443") {
+		return strings.TrimSuffix(h, ":443")
+	}
+	if scheme == "http" && strings.HasSuffix(h, ":80") {
+		return strings.TrimSuffix(h, ":80")
+	}
+	return h
 }
 
 func newlyAdded(prev, cur []string) []string {
@@ -503,8 +515,9 @@ func shortHash(h string) string {
 }
 
 func truncate(s string, n int) string {
-	if len(s) <= n {
+	runes := []rune(s)
+	if len(runes) <= n {
 		return s
 	}
-	return s[:n] + "..."
+	return string(runes[:n]) + "..."
 }

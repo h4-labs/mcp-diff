@@ -13,7 +13,7 @@ import (
 	"github.com/h4-labs/mcp-diff/internal/snapshot"
 )
 
-var version = "0.3.0"
+var version = "0.3.1"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))

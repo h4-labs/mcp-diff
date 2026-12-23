@@ -2,9 +2,7 @@
 
 [![CI](https://github.com/h4-labs/mcp-diff/actions/workflows/ci.yml/badge.svg)](https://github.com/h4-labs/mcp-diff/actions/workflows/ci.yml)
 
-**Zero-dependency pure-Go (`CGO_ENABLED=0`) snapshot & rug-pull drift auditor for Model Context Protocol (MCP) registries, local client configs, and `tools/list` schemas.**
-
-`mcp-diff` runs completely offline against two JSON snapshots and never prints raw secret values from local client configs or registry manifests.
+Compares two Model Context Protocol (MCP) JSON snapshots offline — registry manifests, local client configs, or `tools/list` schemas — and reports security drift without printing raw secret values.
 
 ## What It Detects
 
@@ -74,15 +72,11 @@ mcp-diff diff --format sarif --out mcp-diff.sarif --fail-on high before.json aft
 
 - [Official MCP Registry Metadata Census (2026-12-23, 25,000 servers)](docs/registry-census-2026-12.md) — reproducible passive audit script ([`scripts/registry_census.py`](scripts/registry_census.py)) and aggregate summary ([`docs/census_2026-12-23_summary.json`](docs/census_2026-12-23_summary.json)).
 
-## Honest Limits
+## Limitations
 
 - Prompt-injection detection (`MCP-DIFF-005`) uses deterministic phrase matching and will miss novel or obfuscated social engineering phrasing.
 - `mcp-diff` compares snapshots offline; it does not contact remote MCP servers directly.
 
 ## License
-
-## Ecosystem
-
-`mcp-diff` JSON and SARIF 2.1.0 outputs feed directly into [`h4-labs/casegraph`](https://github.com/h4-labs/casegraph) (`casegraph auto`, [interactive demo](https://h4-labs.github.io/casegraph/workbench/)) to correlate MCP rug-pull drift with local agent credential exposure.
 
 MIT — see [LICENSE](LICENSE).

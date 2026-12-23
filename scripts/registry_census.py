@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import csv
 import datetime as dt
 import json
 import os
@@ -36,8 +37,31 @@ SECRET_KEYWORDS = (
 )
 
 
+NON_SECRET_SUFFIXES = (
+    "_expires",
+    "_expiry",
+    "_header",
+    "_hint",
+    "_label",
+    "_ttl",
+    "_enabled",
+    "_format",
+    "_version",
+    "-expires",
+    "-expiry",
+    "-header",
+)
+
+
 def is_secret_like(name: str) -> bool:
-    low = (name or "").lower()
+    low = (name or "").strip().lower()
+    if any(low.endswith(suf) for suf in NON_SECRET_SUFFIXES):
+        return False
+    return any(k in low for k in SECRET_KEYWORDS)
+
+
+def _raw_secret_keyword_match(name: str) -> bool:
+    low = (name or "").strip().lower()
     return any(k in low for k in SECRET_KEYWORDS)
 
 
@@ -67,7 +91,13 @@ def fetch_page(cursor: str | None, limit: int, timeout: int) -> dict:
     raise RuntimeError("unreachable")
 
 
-def run_census(max_servers: int, limit: int, sleep_s: float, timeout: int) -> dict:
+def run_census(
+    max_servers: int,
+    limit: int,
+    sleep_s: float,
+    timeout: int,
+    csv_out: str | None = None,
+) -> dict:
     started_at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     seen: dict[str, dict] = {}
     raw_rows = 0
@@ -134,9 +164,12 @@ def run_census(max_servers: int, limit: int, sleep_s: float, timeout: int) -> di
     servers_unpinned_oci = 0
     servers_unpinned_npm = 0
     servers_unpinned_pypi = 0
+    filtered_suffix_matches = collections.Counter()
+    csv_rows: list[dict] = []
 
     for srv in seen.values():
         repo_url = ((srv.get("repository") or {}).get("url") or "").strip()
+        repo_host_label = "none"
         if not repo_url:
             servers_missing_repo += 1
         else:
@@ -144,16 +177,22 @@ def run_census(max_servers: int, limit: int, sleep_s: float, timeout: int) -> di
                 rh = (urllib.parse.urlparse(repo_url).hostname or "").lower()
                 if "github.com" in rh:
                     repo_hosts["github.com"] += 1
+                    repo_host_label = "github.com"
                 elif "gitlab.com" in rh:
                     repo_hosts["gitlab.com"] += 1
+                    repo_host_label = "gitlab.com"
                 elif "bitbucket.org" in rh:
                     repo_hosts["bitbucket.org"] += 1
+                    repo_host_label = "bitbucket.org"
                 elif rh:
                     repo_hosts["other"] += 1
+                    repo_host_label = "other"
                 else:
                     repo_hosts["invalid"] += 1
+                    repo_host_label = "invalid"
             except ValueError:
                 repo_hosts["invalid"] += 1
+                repo_host_label = "invalid"
 
         remotes = srv.get("remotes") or []
         if remotes:
@@ -163,11 +202,15 @@ def run_census(max_servers: int, limit: int, sleep_s: float, timeout: int) -> di
         has_sse = False
         has_http = False
         has_userinfo = False
+        srv_hdr_cnt = 0
+        srv_qry_cnt = 0
+        srv_transports = set()
         for r in remotes:
             if not isinstance(r, dict):
                 continue
             rtype = (r.get("type") or "unknown").strip().lower()
             transports[rtype] += 1
+            srv_transports.add(rtype)
             if rtype == "sse":
                 has_sse = True
             rurl = (r.get("url") or "").strip()
@@ -184,8 +227,11 @@ def run_census(max_servers: int, limit: int, sleep_s: float, timeout: int) -> di
                     if pu.query:
                         for kv in pu.query.split("&"):
                             k = kv.split("=", 1)[0].strip()
-                            if k and is_secret_like(k):
+                            if k and _raw_secret_keyword_match(k) and not is_secret_like(k):
+                                filtered_suffix_matches[k.lower()] += 1
+                            elif k and is_secret_like(k):
                                 has_qry = True
+                                srv_qry_cnt += 1
                                 query_secret_names[k.lower()] += 1
                 except ValueError:
                     pass
@@ -193,9 +239,13 @@ def run_census(max_servers: int, limit: int, sleep_s: float, timeout: int) -> di
                 if not isinstance(h, dict):
                     continue
                 hname = (h.get("name") or "").strip()
-                if hname and is_secret_like(hname) and not h.get("isSecret", False):
-                    has_hdr = True
-                    header_secret_names[hname.lower()] += 1
+                if hname and not h.get("isSecret", False):
+                    if _raw_secret_keyword_match(hname) and not is_secret_like(hname):
+                        filtered_suffix_matches[hname.lower()] += 1
+                    elif is_secret_like(hname):
+                        has_hdr = True
+                        srv_hdr_cnt += 1
+                        header_secret_names[hname.lower()] += 1
         if has_hdr:
             servers_unflagged_hdr += 1
         if has_qry:
@@ -214,6 +264,9 @@ def run_census(max_servers: int, limit: int, sleep_s: float, timeout: int) -> di
         has_unpin_oci = False
         has_unpin_npm = False
         has_unpin_pypi = False
+        srv_env_cnt = 0
+        srv_oci_cnt = 0
+        srv_oci_pinned = 0
         for p in pkgs:
             if not isinstance(p, dict):
                 continue
@@ -222,6 +275,10 @@ def run_census(max_servers: int, limit: int, sleep_s: float, timeout: int) -> di
             ver = (p.get("version") or "").strip()
             pkg_registries[rt] += 1
             pinned = ("@sha256:" in ident) or ("sha256:" in ver)
+            if rt == "oci":
+                srv_oci_cnt += 1
+                if pinned:
+                    srv_oci_pinned += 1
             if pinned:
                 pkg_pinned[rt] += 1
             else:
@@ -235,9 +292,13 @@ def run_census(max_servers: int, limit: int, sleep_s: float, timeout: int) -> di
                 if not isinstance(ev, dict):
                     continue
                 ename = (ev.get("name") or "").strip()
-                if ename and is_secret_like(ename) and not ev.get("isSecret", False):
-                    has_env = True
-                    env_secret_names[ename.lower()] += 1
+                if ename and not ev.get("isSecret", False):
+                    if _raw_secret_keyword_match(ename) and not is_secret_like(ename):
+                        filtered_suffix_matches[ename.lower()] += 1
+                    elif is_secret_like(ename):
+                        has_env = True
+                        srv_env_cnt += 1
+                        env_secret_names[ename.lower()] += 1
         if has_env:
             servers_unflagged_env += 1
         if has_unpin_oci:
@@ -246,6 +307,50 @@ def run_census(max_servers: int, limit: int, sleep_s: float, timeout: int) -> di
             servers_unpinned_npm += 1
         if has_unpin_pypi:
             servers_unpinned_pypi += 1
+        if csv_out:
+            csv_rows.append(
+                {
+                    "name": srv.get("name", ""),
+                    "version": srv.get("version", ""),
+                    "has_repo": 1 if repo_url else 0,
+                    "repo_host": repo_host_label,
+                    "remote_count": len(remotes),
+                    "transports": "|".join(sorted(srv_transports)),
+                    "has_legacy_sse": 1 if has_sse else 0,
+                    "has_plaintext_http": 1 if has_http else 0,
+                    "has_userinfo": 1 if has_userinfo else 0,
+                    "unflagged_secret_hdr_cnt": srv_hdr_cnt,
+                    "unflagged_secret_env_cnt": srv_env_cnt,
+                    "unflagged_secret_query_cnt": srv_qry_cnt,
+                    "pkg_count": len(pkgs),
+                    "oci_count": srv_oci_cnt,
+                    "oci_pinned_cnt": srv_oci_pinned,
+                }
+            )
+
+    if csv_out:
+        os.makedirs(os.path.dirname(os.path.abspath(csv_out)), exist_ok=True)
+        fieldnames = [
+            "name",
+            "version",
+            "has_repo",
+            "repo_host",
+            "remote_count",
+            "transports",
+            "has_legacy_sse",
+            "has_plaintext_http",
+            "has_userinfo",
+            "unflagged_secret_hdr_cnt",
+            "unflagged_secret_env_cnt",
+            "unflagged_secret_query_cnt",
+            "pkg_count",
+            "oci_count",
+            "oci_pinned_cnt",
+        ]
+        with open(csv_out, "w", newline="", encoding="utf-8") as cf:
+            writer = csv.DictWriter(cf, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(csv_rows)
 
     total = len(seen)
     total_remote_refs = sum(remote_hosts.values())
@@ -287,6 +392,8 @@ def run_census(max_servers: int, limit: int, sleep_s: float, timeout: int) -> di
         "topUnflaggedHeaderNames": [{"name": k, "count": v} for k, v in header_secret_names.most_common(10)],
         "topUnflaggedEnvNames": [{"name": k, "count": v} for k, v in env_secret_names.most_common(10)],
         "topUnflaggedQueryNames": [{"name": k, "count": v} for k, v in query_secret_names.most_common(10)],
+        "filteredMetadataSuffixCount": sum(filtered_suffix_matches.values()),
+        "filteredMetadataSuffixNames": [{"name": k, "count": v} for k, v in filtered_suffix_matches.most_common(10)],
     }
 
 
@@ -297,9 +404,10 @@ def main() -> int:
     ap.add_argument("--sleep", type=float, default=0.05)
     ap.add_argument("--timeout", type=int, default=30)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--csv-out", help="Optional anonymized per-server hygiene CSV path")
     args = ap.parse_args()
 
-    summary = run_census(args.max_servers, args.limit, args.sleep, args.timeout)
+    summary = run_census(args.max_servers, args.limit, args.sleep, args.timeout, args.csv_out)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)

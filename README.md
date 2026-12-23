@@ -81,4 +81,8 @@ mcp-diff diff --format sarif --out mcp-diff.sarif --fail-on high before.json aft
 
 ## License
 
+## Ecosystem
+
+`mcp-diff` JSON and SARIF 2.1.0 outputs feed directly into [`h4-labs/casegraph`](https://github.com/h4-labs/casegraph) (`casegraph auto`, [interactive demo](https://h4-labs.github.io/casegraph/workbench/)) to correlate MCP rug-pull drift with local agent credential exposure.
+
 MIT — see [LICENSE](LICENSE).

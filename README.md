@@ -53,6 +53,27 @@ mcp-diff diff --format markdown before.json after.json
 mcp-diff diff --format sarif --out mcp-diff.sarif --fail-on high before.json after.json
 ```
 
+## GitHub Actions
+
+```yaml
+- uses: actions/checkout@v4
+- uses: h4-labs/mcp-diff@v0.3.1
+  with:
+    before: "snapshots/baseline.json"
+    after: "snapshots/current.json"
+    format: sarif
+    output: mcp-diff.sarif
+    fail-on: high
+- uses: github/codeql-action/upload-sarif@v3
+  if: always()
+  with:
+    sarif_file: mcp-diff.sarif
+```
+
+## Research
+
+- [Official MCP Registry Metadata Census (2026-12-23, 25,000 servers)](docs/registry-census-2026-12.md) — reproducible passive audit script ([`scripts/registry_census.py`](scripts/registry_census.py)) and aggregate summary ([`docs/census_2026-12-23_summary.json`](docs/census_2026-12-23_summary.json)).
+
 ## Honest Limits
 
 - Prompt-injection detection (`MCP-DIFF-005`) uses deterministic phrase matching and will miss novel or obfuscated social engineering phrasing.

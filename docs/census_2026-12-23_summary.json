@@ -1,0 +1,155 @@
+{
+  "startedAt": "2026-12-23T07:18:41Z",
+  "finishedAt": "2026-12-23T07:22:54Z",
+  "registryURL": "https://registry.modelcontextprotocol.io/v0.1/servers",
+  "pagesFetched": 250,
+  "stoppedReason": "max_servers=25000",
+  "rawManifestRows": 25000,
+  "uniqueLatestServers": 25000,
+  "serversWithRemote": 23850,
+  "serversWithPackages": 2159,
+  "serversMissingRepoURL": 16819,
+  "repoHosts": {
+    "github.com": 8150,
+    "gitlab.com": 31
+  },
+  "remoteTransports": {
+    "streamable-http": 24311,
+    "sse": 179
+  },
+  "uniqueRemoteHosts": 20220,
+  "totalRemoteEndpointRefs": 24490,
+  "top3HostsSharePct": 4.39,
+  "top10HostsSharePct": 7.86,
+  "top10RemoteHosts": [
+    {
+      "host": "apick.app",
+      "count": 626
+    },
+    {
+      "host": "a2awire.com",
+      "count": 236
+    },
+    {
+      "host": "server.smithery.ai",
+      "count": 213
+    },
+    {
+      "host": "mcp.mambabuilt.com",
+      "count": 200
+    },
+    {
+      "host": "mcp.apify.com",
+      "count": 173
+    },
+    {
+      "host": "api.universalmcp.app",
+      "count": 164
+    },
+    {
+      "host": "mcp.tryus.me",
+      "count": 123
+    },
+    {
+      "host": "modevc.com",
+      "count": 88
+    },
+    {
+      "host": "nova.civai.co",
+      "count": 52
+    },
+    {
+      "host": "mcp.jojapi.com",
+      "count": 49
+    }
+  ],
+  "packageRegistries": {
+    "npm": 1638,
+    "pypi": 364,
+    "mcpb": 226,
+    "oci": 141,
+    "nuget": 23,
+    "cargo": 18
+  },
+  "packagePinnedSha256": {
+    "oci": 6
+  },
+  "hygieneFindings": {
+    "missingRepoURL": 16819,
+    "unflaggedSecretHeaderServers": 258,
+    "unflaggedSecretEnvServers": 37,
+    "unflaggedSecretQueryServers": 3,
+    "legacySSEServers": 153,
+    "plaintextHTTPRemoteServers": 0,
+    "userinfoInRemoteURLServers": 0,
+    "unpinnedOCIServers": 132,
+    "unpinnedNpmServers": 1635,
+    "unpinnedPyPIServers": 363
+  },
+  "topUnflaggedHeaderNames": [
+    {
+      "name": "authorization",
+      "count": 249
+    },
+    {
+      "name": "cloudinary-api-key",
+      "count": 5
+    },
+    {
+      "name": "x-api-key",
+      "count": 4
+    },
+    {
+      "name": "x-token-oracle-subject",
+      "count": 1
+    }
+  ],
+  "topUnflaggedEnvNames": [
+    {
+      "name": "cloudinary_api_key",
+      "count": 10
+    },
+    {
+      "name": "google_application_credentials",
+      "count": 4
+    },
+    {
+      "name": "garmin_api_key_expires",
+      "count": 2
+    },
+    {
+      "name": "cohere_api_key",
+      "count": 2
+    },
+    {
+      "name": "gemini_api_key",
+      "count": 2
+    },
+    {
+      "name": "google_api_key",
+      "count": 2
+    },
+    {
+      "name": "hf_token",
+      "count": 2
+    },
+    {
+      "name": "mistral_api_key",
+      "count": 2
+    },
+    {
+      "name": "tavily_api_key",
+      "count": 2
+    },
+    {
+      "name": "fl_api_key_header",
+      "count": 1
+    }
+  ],
+  "topUnflaggedQueryNames": [
+    {
+      "name": "api_key",
+      "count": 4
+    }
+  ]
+}

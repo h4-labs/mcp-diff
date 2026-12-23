@@ -1,0 +1,50 @@
+name: mcp-diff audit
+description: Offline snapshot and rug-pull drift auditor for MCP registries, local configs, and tools/list schemas
+
+inputs:
+  before:
+    description: Baseline MCP snapshot JSON path
+    required: true
+  after:
+    description: Current MCP snapshot JSON path
+    required: true
+  format:
+    description: Output format (markdown, json, sarif)
+    required: false
+    default: "sarif"
+  output:
+    description: Output file path
+    required: false
+    default: "mcp-diff.sarif"
+  fail-on:
+    description: Fail when drift reaches severity (critical, high, medium, low, none)
+    required: false
+    default: "high"
+
+outputs:
+  report-file:
+    description: Path to generated drift report
+    value: ${{ inputs.output }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      with:
+        go-version-file: ${{ github.action_path }}/go.mod
+
+    - name: Build mcp-diff CLI
+      shell: bash
+      run: |
+        go -C "${{ github.action_path }}" build -o "${RUNNER_TEMP}/mcp-diff" ./cmd/mcp-diff
+
+    - name: Run mcp-diff
+      shell: bash
+      run: |
+        "${RUNNER_TEMP}/mcp-diff" diff \
+          --format "${{ inputs.format }}" \
+          --fail-on "${{ inputs.fail-on }}" \
+          --out "${{ inputs.output }}" \
+          "${{ inputs.before }}" \
+          "${{ inputs.after }}"

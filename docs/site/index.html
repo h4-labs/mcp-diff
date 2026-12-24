@@ -186,8 +186,8 @@ function init(){
       ["Remote URLs with embedded userinfo", hy.userinfoInRemoteURLServers || 0, pct(hy.userinfoInRemoteURLServers || 0, n)],
       ["Repository host: github.com", rh["github.com"] || 0, pct(rh["github.com"] || 0, n - (hy.missingRepoURL || 0))],
       ["Repository host: gitlab.com", rh["gitlab.com"] || 0, pct(rh["gitlab.com"] || 0, n - (hy.missingRepoURL || 0))],
-      ["Top 3 hosts share of remote refs", (F.top3HostsSharePct || 0) + "%", ""],
-      ["Top 10 hosts share of remote refs", (F.top10HostsSharePct || 0) + "%", ""],
+      ["Top 3 hosts share of remote refs", "—", (F.top3HostsSharePct || 0) + "%"],
+      ["Top 10 hosts share of remote refs", "—", (F.top10HostsSharePct || 0) + "%"],
     ].map(([m, c, s]) => "<tr><td>" + esc(m) + "</td><td class='num'>" + (typeof c === "number" ? fmt(c) : esc(c)) + "</td><td class='num'>" + esc(s) + "</td></tr>").join("") +
     "</tbody>";
 

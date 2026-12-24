@@ -31,4 +31,11 @@ func TestMarkdownAndSARIF(t *testing.T) {
 	if !strings.Contains(FormatMarkdown(empty), "No security-relevant") {
 		t.Fatalf("expected clean markdown message")
 	}
+
+	b.Source = "clean.json"
+	aud := diff.Audit(b)
+	audMD := FormatMarkdown(aud)
+	if !strings.Contains(audMD, "**Target:** `clean.json`") || strings.Contains(audMD, "→") || !strings.Contains(audMD, "No security issues found") {
+		t.Fatalf("unexpected audit markdown:\n%s", audMD)
+	}
 }

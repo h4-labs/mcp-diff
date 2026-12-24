@@ -25,6 +25,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch args[0] {
+	case "audit":
+		return runAudit(args[1:], stdout, stderr)
 	case "diff":
 		return runDiff(args[1:], stdout, stderr)
 	case "demo":
@@ -46,9 +48,69 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, `mcp-diff — Zero-dependency pure-Go MCP snapshot & rug-pull drift auditor
 
 Usage:
+  mcp-diff audit [flags] <snapshot.json>             Audit one MCP Registry, local client, or tools/list snapshot
   mcp-diff diff [flags] <before.json> <after.json>   Compare two MCP Registry, local client, or tools/list snapshots
   mcp-diff demo                                      Run an offline synthetic rug-pull & endpoint-drift demo
   mcp-diff version                                   Print version`)
+}
+
+func runAudit(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("audit", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	format := fs.String("format", "markdown", "Output format: markdown, json, or sarif")
+	outPath := fs.String("out", "", "Write report to file instead of stdout")
+	failOn := fs.String("fail-on", "high", "Exit 1 on findings at or above: critical, high, medium, low, none")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintln(stderr, "mcp-diff audit requires <snapshot.json>")
+		return 2
+	}
+	snap, err := snapshot.LoadFile(fs.Arg(0))
+	if err != nil {
+		fmt.Fprintf(stderr, "mcp-diff: load snapshot: %v\n", err)
+		return 1
+	}
+	return emitReport(diff.Audit(snap), *format, *outPath, *failOn, "audit", stdout, stderr)
+}
+
+func emitReport(rep *diff.DiffReport, format, outPath, failOn, sub string, stdout, stderr io.Writer) int {
+	var out []byte
+	var err error
+	switch strings.ToLower(format) {
+	case "json":
+		out, err = json.MarshalIndent(rep, "", "  ")
+		if err == nil {
+			out = append(out, '\n')
+		}
+	case "sarif":
+		out, err = report.ToSARIF(rep, version)
+		if err == nil {
+			out = append(out, '\n')
+		}
+	case "markdown", "md", "text":
+		out = []byte(report.FormatMarkdown(rep))
+	default:
+		fmt.Fprintf(stderr, "mcp-diff %s: invalid --format %q\n", sub, format)
+		return 2
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "mcp-diff %s: render: %v\n", sub, err)
+		return 1
+	}
+	if outPath != "" {
+		if err := os.WriteFile(outPath, out, 0o644); err != nil {
+			fmt.Fprintf(stderr, "mcp-diff %s: write %s: %v\n", sub, outPath, err)
+			return 1
+		}
+	} else {
+		_, _ = stdout.Write(out)
+	}
+	if shouldFail(rep, failOn) {
+		return 1
+	}
+	return 0
 }
 
 func runDiff(args []string, stdout, stderr io.Writer) int {
@@ -75,40 +137,7 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	rep := diff.Compare(before, after)
-	var out []byte
-	switch strings.ToLower(*format) {
-	case "json":
-		out, err = json.MarshalIndent(rep, "", "  ")
-		if err == nil {
-			out = append(out, '\n')
-		}
-	case "sarif":
-		out, err = report.ToSARIF(rep, version)
-		if err == nil {
-			out = append(out, '\n')
-		}
-	case "markdown", "md", "text":
-		out = []byte(report.FormatMarkdown(rep))
-	default:
-		fmt.Fprintf(stderr, "mcp-diff diff: invalid --format %q\n", *format)
-		return 2
-	}
-	if err != nil {
-		fmt.Fprintf(stderr, "mcp-diff diff: render: %v\n", err)
-		return 1
-	}
-	if *outPath != "" {
-		if err := os.WriteFile(*outPath, out, 0o644); err != nil {
-			fmt.Fprintf(stderr, "mcp-diff diff: write %s: %v\n", *outPath, err)
-			return 1
-		}
-	} else {
-		_, _ = stdout.Write(out)
-	}
-	if shouldFail(rep, *failOn) {
-		return 1
-	}
-	return 0
+	return emitReport(rep, *format, *outPath, *failOn, "diff", stdout, stderr)
 }
 
 func runDemo(stdout io.Writer) int {

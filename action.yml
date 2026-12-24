@@ -2,11 +2,16 @@ name: mcp-diff audit
 description: Offline snapshot and rug-pull drift auditor for MCP registries, local configs, and tools/list schemas
 
 inputs:
+  mode:
+    description: Subcommand to run (diff or audit)
+    required: false
+    default: "diff"
   before:
-    description: Baseline MCP snapshot JSON path
-    required: true
+    description: Baseline MCP snapshot JSON path (required for diff mode)
+    required: false
+    default: ""
   after:
-    description: Current MCP snapshot JSON path
+    description: Current MCP snapshot JSON path (or target snapshot for audit mode)
     required: true
   format:
     description: Output format (markdown, json, sarif)
@@ -17,13 +22,13 @@ inputs:
     required: false
     default: "mcp-diff.sarif"
   fail-on:
-    description: Fail when drift reaches severity (critical, high, medium, low, none)
+    description: Fail when findings reach severity (critical, high, medium, low, none)
     required: false
     default: "high"
 
 outputs:
   report-file:
-    description: Path to generated drift report
+    description: Path to generated report
     value: ${{ inputs.output }}
 
 runs:
@@ -41,10 +46,25 @@ runs:
 
     - name: Run mcp-diff
       shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        BEFORE: ${{ inputs.before }}
+        AFTER: ${{ inputs.after }}
+        FORMAT: ${{ inputs.format }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        OUT: ${{ inputs.output }}
       run: |
-        "${RUNNER_TEMP}/mcp-diff" diff \
-          --format "${{ inputs.format }}" \
-          --fail-on "${{ inputs.fail-on }}" \
-          --out "${{ inputs.output }}" \
-          "${{ inputs.before }}" \
-          "${{ inputs.after }}"
+        if [ "$MODE" = "audit" ]; then
+          "${RUNNER_TEMP}/mcp-diff" audit \
+            --format "$FORMAT" \
+            --fail-on "$FAIL_ON" \
+            --out "$OUT" \
+            "$AFTER"
+        else
+          "${RUNNER_TEMP}/mcp-diff" diff \
+            --format "$FORMAT" \
+            --fail-on "$FAIL_ON" \
+            --out "$OUT" \
+            "$BEFORE" \
+            "$AFTER"
+        fi

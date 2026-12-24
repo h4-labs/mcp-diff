@@ -13,14 +13,20 @@ func FormatMarkdown(rep *diff.DiffReport) string {
 	var b strings.Builder
 	b.WriteString("# mcp-diff Report\n\n")
 	fmt.Fprintf(&b, "- **Format:** `%s`\n", rep.Format)
-	if rep.BeforeSource != "" || rep.AfterSource != "" {
+	if rep.BeforeSource != "" {
 		fmt.Fprintf(&b, "- **Comparison:** `%s` → `%s`\n", rep.BeforeSource, rep.AfterSource)
+	} else if rep.AfterSource != "" {
+		fmt.Fprintf(&b, "- **Target:** `%s`\n", rep.AfterSource)
 	}
 	fmt.Fprintf(&b, "- **Findings:** `%d` (`CRITICAL: %d`, `HIGH: %d`, `MEDIUM: %d`, `LOW: %d`)\n\n",
 		len(rep.Findings), rep.CriticalCount, rep.HighCount, rep.MediumCount, rep.LowCount)
 
 	if len(rep.Findings) == 0 {
-		b.WriteString("No security-relevant MCP drift detected.\n")
+		if rep.BeforeSource == "" && rep.AfterSource != "" {
+			b.WriteString("No security issues found in MCP snapshot.\n")
+		} else {
+			b.WriteString("No security-relevant MCP drift detected.\n")
+		}
 		return b.String()
 	}
 

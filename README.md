@@ -2,9 +2,24 @@
 
 [![CI](https://github.com/h4-labs/mcp-diff/actions/workflows/ci.yml/badge.svg)](https://github.com/h4-labs/mcp-diff/actions/workflows/ci.yml)
 
-Compares two Model Context Protocol (MCP) JSON snapshots offline — registry manifests, local client configs, or `tools/list` schemas — and reports security drift without printing raw secret values.
+Compares two Model Context Protocol (MCP) JSON snapshots offline (`mcp-diff diff`) or audits a single snapshot directly (`mcp-diff audit`) — registry manifests, local client configs, or `tools/list` schemas — without printing raw secret values.
 
 ## What It Detects
+
+### Single-Snapshot Audit (`mcp-diff audit`)
+
+| Rule | Severity | Description |
+|---|---|---|
+| `MCP-AUDIT-001` | `HIGH` | Plaintext non-localhost `http://` or `ws://` remote MCP endpoint |
+| `MCP-AUDIT-002` | `HIGH` | Embedded URL userinfo (`scheme://user:pass@host`) |
+| `MCP-AUDIT-003` | `HIGH` | Credential-like header, query param, or env var without `isSecret: true` |
+| `MCP-AUDIT-004` | `MEDIUM` | Unpinned OCI image (missing `@sha256:`) or mutable `npx`/`uvx` invocation |
+| `MCP-AUDIT-005` | `MEDIUM` | Deprecated legacy `sse` transport instead of `streamable-http` |
+| `MCP-AUDIT-006` | `HIGH` | Risky shell/runtime execution or high-risk env key (`NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`, `LD_PRELOAD`, etc.) |
+| `MCP-AUDIT-007` | `CRITICAL` | Tool description matching prompt-override or exfiltration indicators |
+| `MCP-AUDIT-008` | `LOW` | Official MCP Registry manifest missing `repository.url` provenance |
+
+### Two-Snapshot Drift (`mcp-diff diff`)
 
 | Rule | Severity | Description |
 |---|---|---|
@@ -45,6 +60,10 @@ go install github.com/h4-labs/mcp-diff/cmd/mcp-diff@latest
 ```bash
 # Offline synthetic demo
 mcp-diff demo
+
+# Audit a single config, registry manifest, or tools/list snapshot
+mcp-diff audit ~/.cursor/mcp.json
+mcp-diff audit --format sarif --out mcp-audit.sarif --fail-on high snapshot.json
 
 # Compare two snapshots and gate CI on HIGH/CRITICAL drift
 mcp-diff diff --format markdown before.json after.json

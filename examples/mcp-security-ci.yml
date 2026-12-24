@@ -1,0 +1,44 @@
+# Copy to .github/workflows/mcp-security.yml in your repository.
+# Runs offline audit on local MCP client configs on every PR and uploads SARIF to Code Scanning.
+name: mcp-security
+
+on:
+  pull_request:
+    paths:
+      - ".mcp.json"
+      - ".cursor/mcp.json"
+      - ".vscode/mcp.json"
+      - "mcp.json"
+      - "snapshots/**"
+  push:
+    branches: [main]
+    paths:
+      - ".mcp.json"
+      - ".cursor/mcp.json"
+      - ".vscode/mcp.json"
+      - "mcp.json"
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  audit-mcp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Audit MCP config (single snapshot)
+        uses: h4-labs/mcp-diff@f28f138 # pin to a release tag or commit SHA
+        with:
+          mode: audit
+          after: .mcp.json
+          format: sarif
+          output: mcp-audit.sarif
+          fail-on: high
+
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@2e9ef2a7c8736d191103be3f2c48c7a37e58025b # v3.29.x — replace with your org's pinned SHA
+        with:
+          sarif_file: mcp-audit.sarif

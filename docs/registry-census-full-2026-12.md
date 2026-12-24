@@ -75,3 +75,23 @@ Across `77,636` remote endpoint references, the top 3 hosts account for **`9.24%
 - A small tail of non-secret env var names still matches substring heuristics (e.g., `teams_token_file`: 4, `docspace_oauth_auth_token_algorithm`: 4, `docspace_oauth_state_token_algorithm`: 4, `docspace_server_rate_limits_oauth_token_capacity`: 4, `docspace_server_rate_limits_oauth_token_window`: 4, `proxmox_token_name`: 4). Treat `553` as an upper bound pending exact-name review.
 - This census reflects published manifest metadata only. It does **not** probe live MCP servers, OAuth enforcement, or `tools/list` descriptions.
 - The anonymized CSV stores server `name`, `version`, host classification, and aggregate counts — no URL query strings, headers, or secret values.
+
+## Publisher Concentration & De-Skewed Rates (`64,044` Unique Namespaces)
+
+Checking namespace concentration prevents single bulk publishers from distorting ecosystem percentages:
+
+- **Overall distribution:** `58,064 / 64,044` namespaces (`90.7%`) publish a single server; the top 10 namespaces account for `15,645 / 103,983` (`15.0%`) of all servers.
+- **Unpinned OCI references:** `io.github.CloudCorpRecords` alone accounts for `1,047 / 2,937` (`35.6%`) unpinned-OCI servers. Excluding that namespace still leaves only **`29 / 1,943` (`1.49%`)** OCI references pinned with `@sha256:` (vs `0.97%` raw), confirming digest pinning is rare across the broader ecosystem.
+- **Unflagged credential headers:** `ai.smithery` accounts for `109 / 425` (`25.6%`); excluding it leaves `316` servers across other namespaces.
+- **Legacy `sse`:** the top two namespaces account for `475 / 1,157` (`41.1%`) of legacy-`sse` servers (`io.github.Evozim`: `374`, `io.github.Br0ski777`: `101`).
+- **Missing `repository.url` is broad:** the top 10 namespaces missing `repository.url` represent only `1,949 / 41,857` (`4.7%`).
+
+## Longitudinal Comparison
+
+Compare two census runs (`.csv` or `.csv.gz`) offline with:
+
+```bash
+python3 scripts/diff_censuses.py docs/census_full_2026-12-23.csv.gz docs/census_next.csv.gz
+```
+
+*(Verified as an exact zero-change self-diff across all `103,983` rows.)*

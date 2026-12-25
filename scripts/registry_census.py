@@ -14,6 +14,7 @@ import csv
 import datetime as dt
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -175,13 +176,13 @@ def run_census(
         else:
             try:
                 rh = (urllib.parse.urlparse(repo_url).hostname or "").lower()
-                if "github.com" in rh:
+                if rh == "github.com" or rh.endswith(".github.com"):
                     repo_hosts["github.com"] += 1
                     repo_host_label = "github.com"
-                elif "gitlab.com" in rh:
+                elif rh == "gitlab.com" or rh.endswith(".gitlab.com"):
                     repo_hosts["gitlab.com"] += 1
                     repo_host_label = "gitlab.com"
-                elif "bitbucket.org" in rh:
+                elif rh == "bitbucket.org" or rh.endswith(".bitbucket.org"):
                     repo_hosts["bitbucket.org"] += 1
                     repo_host_label = "bitbucket.org"
                 elif rh:
@@ -222,13 +223,13 @@ def run_census(
                     if host:
                         remote_hosts[host] += 1
                         srv_hosts.add(host)
-                    if pu.scheme.lower() == "http" and host not in ("localhost", "127.0.0.1", "::1"):
+                    if pu.scheme.lower() in ("http", "ws") and host not in ("localhost", "127.0.0.1", "::1"):
                         has_http = True
                     if pu.username or pu.password:
                         has_userinfo = True
                     if pu.query:
-                        for kv in pu.query.split("&"):
-                            k = kv.split("=", 1)[0].strip()
+                        for k in urllib.parse.parse_qs(pu.query, keep_blank_values=True):
+                            k = k.strip()
                             if k and _raw_secret_keyword_match(k) and not is_secret_like(k):
                                 filtered_suffix_matches[k.lower()] += 1
                             elif k and is_secret_like(k):
@@ -276,7 +277,7 @@ def run_census(
             ident = (p.get("identifier") or "").strip()
             ver = (p.get("version") or "").strip()
             pkg_registries[rt] += 1
-            pinned = ("@sha256:" in ident) or ("sha256:" in ver)
+            pinned = bool(re.search(r"@sha256:[0-9a-fA-F]{64}(?:[^0-9a-fA-F]|$)", ident) or re.search(r"sha256:[0-9a-fA-F]{64}(?:[^0-9a-fA-F]|$)", ver))
             if rt == "oci":
                 srv_oci_cnt += 1
                 if pinned:
@@ -351,10 +352,15 @@ def run_census(
             "oci_count",
             "oci_pinned_cnt",
         ]
+        def safe_csv_cell(v):
+            if isinstance(v, str) and v and v[0] in ("=", "+", "-", "@"):
+                return "'" + v
+            return v
+
         with open(csv_out, "w", newline="", encoding="utf-8") as cf:
             writer = csv.DictWriter(cf, fieldnames=fieldnames)
             writer.writeheader()
-            writer.writerows(csv_rows)
+            writer.writerows({k: safe_csv_cell(v) for k, v in row.items()} for row in csv_rows)
 
     total = len(seen)
     total_remote_refs = sum(remote_hosts.values())

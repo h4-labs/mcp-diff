@@ -42,14 +42,16 @@ func FormatMarkdown(rep *diff.DiffReport) string {
 }
 
 func escapeCell(s string) string {
+	s = strings.ReplaceAll(s, "\r", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.ReplaceAll(s, "`", "'")
 	return strings.ReplaceAll(s, "|", "\\|")
 }
 
 // ToSARIF serializes a DiffReport as SARIF 2.1.0 for GitHub Code Scanning / CI gates.
 func ToSARIF(rep *diff.DiffReport, version string) ([]byte, error) {
 	ruleIdx := map[string]int{}
-	var rules []map[string]any
+	rules := make([]map[string]any, 0)
 	results := make([]map[string]any, 0, len(rep.Findings))
 
 	artifact := rep.AfterSource
@@ -63,10 +65,14 @@ func ToSARIF(rep *diff.DiffReport, version string) ([]byte, error) {
 		if !ok {
 			idx = len(rules)
 			ruleIdx[f.RuleID] = idx
+			tags := []string{"security", "mcp"}
+			if f.CWE != "" {
+				tags = append(tags, f.CWE)
+			}
 			rules = append(rules, map[string]any{
 				"id":               f.RuleID,
 				"shortDescription": map[string]any{"text": f.Title},
-				"properties":       map[string]any{"tags": []string{"security", "mcp", f.CWE}},
+				"properties":       map[string]any{"tags": tags},
 			})
 		}
 		level := "note"

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -71,18 +73,19 @@ type ToolEntry struct {
 	Digest      string `json:"digest"`
 }
 
-// LoadFile reads and parses an MCP snapshot file (capped at MaxFileBytes).
+// LoadFile reads and parses an MCP snapshot file (capped at MaxFileBytes without stat TOCTOU).
 func LoadFile(path string) (*Snapshot, error) {
-	st, err := os.Stat(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	if st.Size() > MaxFileBytes {
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > MaxFileBytes {
 		return nil, fmt.Errorf("snapshot %s exceeds %d byte cap", path, MaxFileBytes)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
 	}
 	snap, err := ParseBytes(data)
 	if err != nil {
@@ -183,9 +186,11 @@ type rawLocalServer struct {
 }
 
 type rawTool struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	InputSchema json.RawMessage `json:"inputSchema"`
+	Name         string          `json:"name"`
+	Description  string          `json:"description"`
+	InputSchema  json.RawMessage `json:"inputSchema"`
+	OutputSchema json.RawMessage `json:"outputSchema"`
+	Annotations  json.RawMessage `json:"annotations"`
 }
 
 // IsSecretLikeName reports whether a header, query parameter, or env var key
@@ -234,10 +239,11 @@ func fromRegistryList(list []rawRegistryServer) *Snapshot {
 			}
 			sort.Strings(re.HeaderNames)
 			sort.Strings(re.InsecureHeaders)
-			if idx := strings.Index(re.URL, "?"); idx >= 0 {
-				for _, kv := range strings.Split(re.URL[idx+1:], "&") {
-					k, _, _ := strings.Cut(kv, "=")
-					if k != "" && IsSecretLikeName(k) {
+			if u, uerr := url.Parse(re.URL); uerr == nil && u.RawQuery != "" {
+				seenQ := map[string]bool{}
+				for k := range u.Query() {
+					if k != "" && IsSecretLikeName(k) && !seenQ[k] {
+						seenQ[k] = true
 						re.InsecureQuery = append(re.InsecureQuery, k)
 					}
 				}
@@ -253,7 +259,7 @@ func fromRegistryList(list []rawRegistryServer) *Snapshot {
 				RegistryType: strings.ToLower(strings.TrimSpace(p.RegistryType)),
 				Identifier:   strings.TrimSpace(p.Identifier),
 				Version:      strings.TrimSpace(p.Version),
-				PinnedDigest: strings.Contains(p.Identifier, "@sha256:") || strings.Contains(p.Version, "sha256:"),
+				PinnedDigest: hasValidSHA256Pin(p.Identifier, p.Version),
 			}
 			for _, ev := range p.EnvironmentVariables {
 				if IsSecretLikeName(ev.Name) && !ev.IsSecret {
@@ -313,7 +319,9 @@ func fromToolsList(tools []rawTool) *Snapshot {
 			continue
 		}
 		sh := canonicalHash(t.InputSchema)
-		full := sha256.Sum256([]byte(t.Name + "\x00" + t.Description + "\x00" + sh))
+		oh := canonicalHash(t.OutputSchema)
+		ah := canonicalHash(t.Annotations)
+		full := sha256.Sum256([]byte(t.Name + "\x00" + t.Description + "\x00" + sh + "\x00" + oh + "\x00" + ah))
 		snap.Tools[t.Name] = ToolEntry{
 			Name:        t.Name,
 			Description: t.Description,
@@ -322,6 +330,28 @@ func fromToolsList(tools []rawTool) *Snapshot {
 		}
 	}
 	return snap
+}
+
+func hasValidSHA256Pin(ident, ver string) bool {
+	return containsSHA256Hex(ident, "@sha256:") || containsSHA256Hex(ver, "sha256:")
+}
+
+func containsSHA256Hex(s, prefix string) bool {
+	idx := strings.Index(strings.ToLower(s), prefix)
+	if idx < 0 {
+		return false
+	}
+	rest := s[idx+len(prefix):]
+	if len(rest) < 64 {
+		return false
+	}
+	for i := 0; i < 64; i++ {
+		c := rest[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return len(rest) == 64 || !((rest[64] >= '0' && rest[64] <= '9') || (rest[64] >= 'a' && rest[64] <= 'f') || (rest[64] >= 'A' && rest[64] <= 'F'))
 }
 
 func canonicalHash(raw json.RawMessage) string {

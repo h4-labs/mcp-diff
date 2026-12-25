@@ -15,7 +15,7 @@ func TestCompareRegistryLocalAndTools(t *testing.T) {
 				"version": "1.0.0",
 				"repository": {"url": "https://github.com/example/docs"},
 				"remotes": [{"type": "streamable-http", "url": "https://docs.example.com/mcp"}],
-				"packages": [{"registryType": "oci", "identifier": "ghcr.io/example/docs@sha256:abc", "version": "1.0.0"}]
+				"packages": [{"registryType": "oci", "identifier": "ghcr.io/example/docs@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "version": "1.0.0"}]
 			}
 		}]
 	}`))

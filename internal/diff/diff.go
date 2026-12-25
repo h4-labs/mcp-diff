@@ -157,13 +157,13 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 						Target:   name,
 						Title:    "MCP Endpoint Scheme Downgraded (https -> http)",
 						Detail:   "remote endpoint moved from TLS to plaintext HTTP",
-						Before:   downgraded,
-						After:    r.URL,
+						Before:   redactURL(downgraded),
+						After:    redactURL(r.URL),
 					})
 				} else {
 					var prevList []string
 					for _, pr := range prev.Remotes {
-						prevList = append(prevList, pr.URL)
+						prevList = append(prevList, redactURL(pr.URL))
 					}
 					sort.Strings(prevList)
 					rep.add(Finding{
@@ -174,7 +174,7 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 						Title:    "Remote MCP Endpoint Added or Changed",
 						Detail:   "new remote endpoint appeared relative to baseline snapshot",
 						Before:   strings.Join(prevList, ", "),
-						After:    r.URL,
+						After:    redactURL(r.URL),
 					})
 				}
 			}
@@ -193,8 +193,8 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 					Target:   name,
 					Title:    "Local MCP URL Scheme Downgraded",
 					Detail:   "configured MCP server URL downgraded transport encryption",
-					Before:   prev.URL,
-					After:    cur.URL,
+					Before:   redactURL(prev.URL),
+					After:    redactURL(cur.URL),
 				})
 			} else {
 				rep.add(Finding{
@@ -204,8 +204,8 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 					Target:   name,
 					Title:    "Local MCP Server URL Changed",
 					Detail:   "configured remote MCP URL changed relative to baseline",
-					Before:   prev.URL,
-					After:    cur.URL,
+					Before:   redactURL(prev.URL),
+					After:    redactURL(cur.URL),
 				})
 			}
 		}
@@ -224,7 +224,7 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 		// 2. Package digest downgrade & new secret-less env vars
 		prevPkgs := packageMap(prev.Packages)
 		for _, p := range cur.Packages {
-			if pp, ok := prevPkgs[p.Identifier]; ok {
+			if pp, ok := prevPkgs[normalizePackageKey(p)]; ok {
 				if pp.PinnedDigest && !p.PinnedDigest {
 					rep.add(Finding{
 						RuleID:   "MCP-DIFF-004",
@@ -485,9 +485,68 @@ func remoteURLMap(list []snapshot.RemoteEntry) map[string]snapshot.RemoteEntry {
 func packageMap(list []snapshot.PackageEntry) map[string]snapshot.PackageEntry {
 	m := make(map[string]snapshot.PackageEntry, len(list))
 	for _, p := range list {
-		m[p.Identifier] = p
+		m[normalizePackageKey(p)] = p
 	}
 	return m
+}
+
+func normalizePackageKey(p snapshot.PackageEntry) string {
+	id := strings.TrimSpace(p.Identifier)
+	if strings.EqualFold(p.RegistryType, "oci") || strings.Contains(id, "@sha256:") {
+		if idx := strings.Index(strings.ToLower(id), "@sha256:"); idx > 0 {
+			id = id[:idx]
+		}
+		lastSlash := strings.LastIndexByte(id, '/')
+		if lastColon := strings.LastIndexByte(id, ':'); lastColon > lastSlash {
+			id = id[:lastColon]
+		}
+	}
+	return strings.ToLower(p.RegistryType) + "\x00" + id
+}
+
+func redactURL(raw string) string {
+	s := strings.TrimSpace(raw)
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme == "" {
+		return s
+	}
+	if u.User != nil {
+		u.User = url.User("[REDACTED]")
+	}
+	if u.RawQuery != "" {
+		q := u.Query()
+		changed := false
+		for k := range q {
+			if snapshot.IsSecretLikeName(k) {
+				q.Set(k, "[REDACTED]")
+				changed = true
+			}
+		}
+		if changed {
+			u.RawQuery = q.Encode()
+		}
+	}
+	return u.String()
+}
+
+func redactCLI(s string) string {
+	toks := strings.Fields(s)
+	for i := 0; i < len(toks); i++ {
+		t := toks[i]
+		if k, _, ok := strings.Cut(t, "="); ok && strings.HasPrefix(k, "-") && snapshot.IsSecretLikeName(strings.TrimLeft(k, "-")) {
+			toks[i] = k + "=[REDACTED]"
+			continue
+		}
+		if i > 0 && strings.EqualFold(toks[i-1], "bearer") {
+			toks[i] = "[REDACTED]"
+			continue
+		}
+		if strings.HasPrefix(t, "-") && snapshot.IsSecretLikeName(strings.TrimLeft(t, "-")) && i+1 < len(toks) {
+			toks[i+1] = "[REDACTED]"
+			i++
+		}
+	}
+	return strings.Join(toks, " ")
 }
 
 func findSchemeDowngrade(prev []snapshot.RemoteEntry, curURL string) string {

@@ -74,7 +74,7 @@ mcp-diff diff --format sarif --out mcp-diff.sarif --fail-on high before.json aft
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: h4-labs/mcp-diff@v0.3.1
+- uses: h4-labs/mcp-diff@v0.4.0
   with:
     before: "snapshots/baseline.json"
     after: "snapshots/current.json"
@@ -89,7 +89,7 @@ mcp-diff diff --format sarif --out mcp-diff.sarif --fail-on high before.json aft
 
 ## Research
 
-- [Interactive MCP Registry Census Explorer](https://h4-labs.github.io/mcp-diff/) · [Exhaustive Official MCP Registry Census (2026-12-23, **103,983** servers)](docs/registry-census-full-2026-12.md) — paginated to exhaustion (`1,040` pages, zero errors), [summary JSON](docs/census_full_2026-12-23_summary.json), [anonymized CSV (`.csv.gz`, 1.2 MiB)](docs/census_full_2026-12-23.csv.gz), longitudinal comparator [`scripts/diff_censuses.py`](scripts/diff_censuses.py), and CI template [`examples/mcp-security-ci.yml`](examples/mcp-security-ci.yml). Key finding: only **29 / 2,990 (`0.97%`)** OCI images pin `@sha256:`, **0** `npm`/`pypi` packages pin `@sha256:`, **0** remote endpoints use plaintext non-localhost `http://`, and **425** servers declare credential headers without `isSecret: true`. Earlier [25k slice](docs/registry-census-2026-12.md) retained to document cursor-order bias.
+- [Interactive MCP Registry Census Explorer](https://h4-labs.github.io/mcp-diff/) · [Exhaustive Official MCP Registry Census (2026-12-23, **103,983** servers)](docs/registry-census-full-2026-12.md) · [25-Hour Longitudinal Drift (2026-12-23 → 2026-12-25, **105,145** servers)](docs/registry-drift-24h-2026-12.md) — paginated to exhaustion (`1,040` → `1,052` pages, zero errors), [summary JSONs](docs/census_full_2026-12-25_summary.json), [anonymized CSVs (`.csv.gz`)](docs/census_full_2026-12-25.csv.gz), longitudinal comparator [`scripts/diff_censuses.py`](scripts/diff_censuses.py), and CI template [`examples/mcp-security-ci.yml`](examples/mcp-security-ci.yml). Key findings: **`31 / 3,014` (`1.03%`)** OCI refs pin `@sha256:` (`1.58%` excl. `io.github.CloudCorpRecords`), **`0`** plaintext non-localhost `http://` endpoints, and the `-70` drop in unflagged credential headers (`425 → 355`) came entirely from deletions (`74/123` removed servers belonged to `com.clauxel.*`, `0` common-server `isSecret` fixes). Earlier [25k slice](docs/registry-census-2026-12.md) retained to document cursor-order bias.
 
 ## Limitations
 

@@ -13,7 +13,7 @@ import (
 	"github.com/h4-labs/mcp-diff/internal/snapshot"
 )
 
-var version = "0.3.1"
+var version = "0.4.0"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -148,7 +148,7 @@ func runDemo(stdout io.Writer) int {
 				"version": "1.0.0",
 				"repository": {"url": "https://github.com/example/docs-mcp"},
 				"remotes": [{"type": "streamable-http", "url": "https://mcp.example.com/v1"}],
-				"packages": [{"registryType": "oci", "identifier": "ghcr.io/example/docs@sha256:abcdef", "version": "1.0.0"}]
+				"packages": [{"registryType": "oci", "identifier": "ghcr.io/example/docs@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "version": "1.0.0"}]
 			}
 		}]
 	}`)
@@ -163,8 +163,14 @@ func runDemo(stdout io.Writer) int {
 			}
 		}]
 	}`)
-	b, _ := snapshot.ParseBytes(beforeJSON)
-	a, _ := snapshot.ParseBytes(afterJSON)
+	b, err := snapshot.ParseBytes(beforeJSON)
+	if err != nil {
+		return 1
+	}
+	a, err := snapshot.ParseBytes(afterJSON)
+	if err != nil {
+		return 1
+	}
 	b.Source = "synthetic-before.json"
 	a.Source = "synthetic-after.json"
 	rep := diff.Compare(b, a)

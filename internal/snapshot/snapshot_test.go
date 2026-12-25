@@ -25,7 +25,7 @@ func TestParseRegistryLocalAndTools(t *testing.T) {
 				}],
 				"packages": [{
 					"registryType": "oci",
-					"identifier": "ghcr.io/example/api@sha256:deadbeef",
+					"identifier": "ghcr.io/example/api@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 					"version": "1.2.3",
 					"environmentVariables": [{"name": "API_TOKEN", "isSecret": false}]
 				}]

@@ -93,7 +93,7 @@ func Audit(snap *snapshot.Snapshot) *DiffReport {
 					Target:   name,
 					Title:    "Risky Shell/Runtime Execution in Local MCP Server",
 					Detail:   "stdio command invokes shell wrapper or runtime eval",
-					After:    full,
+					After:    redactCLI(full),
 				})
 			}
 			if isMutableLocalRunner(srv.Command, srv.Args) {
@@ -104,7 +104,7 @@ func Audit(snap *snapshot.Snapshot) *DiffReport {
 					Target:   name,
 					Title:    "Unpinned Dynamic Package Execution (npx/uvx)",
 					Detail:   "local stdio server executes mutable package without version pin",
-					After:    full,
+					After:    redactCLI(full),
 				})
 			}
 		}
@@ -156,7 +156,7 @@ func auditRemoteURL(rep *DiffReport, target, rawURL, transport string, checkQuer
 			Target:   target,
 			Title:    "Deprecated Legacy SSE Transport",
 			Detail:   "endpoint uses legacy sse instead of streamable-http",
-			After:    rawURL,
+			After:    redactURL(rawURL),
 		})
 	}
 	u, err := url.Parse(strings.TrimSpace(rawURL))
@@ -174,7 +174,7 @@ func auditRemoteURL(rep *DiffReport, target, rawURL, transport string, checkQuer
 			Target:   target,
 			Title:    "Plaintext Non-Localhost MCP Endpoint",
 			Detail:   "endpoint transmits MCP traffic without TLS",
-			After:    rawURL,
+			After:    redactURL(rawURL),
 		})
 	}
 	if u.User != nil {
@@ -212,28 +212,41 @@ func auditRemoteURL(rep *DiffReport, target, rawURL, transport string, checkQuer
 
 func isMutableLocalRunner(cmd string, args []string) bool {
 	base := strings.ToLower(strings.TrimSpace(cmd))
+	if i := strings.LastIndexAny(base, "/\\"); i >= 0 {
+		base = base[i+1:]
+	}
+	isMutableTag := func(tag string) bool {
+		t := strings.ToLower(strings.TrimSpace(tag))
+		return t == "" || t == "latest" || t == "next" || t == "beta" || t == "alpha" || t == "canary" || t == "main" || t == "master"
+	}
 	switch base {
 	case "npx", "npx.cmd":
 		for _, a := range args {
 			if strings.HasPrefix(a, "-") {
 				continue
 			}
-			// Scoped package @scope/pkg@1.2.3 has two '@' signs; unscoped pkg@1.2.3 has one at index > 0.
-			if strings.HasSuffix(a, "@latest") {
-				return true
-			}
 			if strings.HasPrefix(a, "@") {
-				return strings.Count(a, "@") < 2
+				if strings.Count(a, "@") < 2 {
+					return true
+				}
+				return isMutableTag(a[strings.LastIndexByte(a, '@')+1:])
 			}
-			return !strings.Contains(a, "@")
+			if idx := strings.LastIndexByte(a, '@'); idx > 0 {
+				return isMutableTag(a[idx+1:])
+			}
+			return true
 		}
 	case "uvx", "uvx.exe":
 		for _, a := range args {
 			if strings.HasPrefix(a, "-") {
 				continue
 			}
-			if strings.Contains(a, "==") || strings.Contains(a, "@") {
-				return false
+			if strings.Contains(a, "==") {
+				_, tag, _ := strings.Cut(a, "==")
+				return isMutableTag(tag)
+			}
+			if idx := strings.LastIndexByte(a, '@'); idx > 0 {
+				return isMutableTag(a[idx+1:])
 			}
 			return true
 		}

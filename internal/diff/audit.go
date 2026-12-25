@@ -41,7 +41,7 @@ func Audit(snap *snapshot.Snapshot) *DiffReport {
 					Target:   name,
 					Title:    "Remote Credential Header Without isSecret: true",
 					Detail:   "headers: " + strings.Join(r.InsecureHeaders, ", "),
-					After:    r.URL,
+					After:    redactURL(r.URL),
 				})
 			}
 			if len(r.InsecureQuery) > 0 {
@@ -52,7 +52,7 @@ func Audit(snap *snapshot.Snapshot) *DiffReport {
 					Target:   name,
 					Title:    "Remote URL Query Contains Credential-Like Parameter",
 					Detail:   "query params: " + strings.Join(r.InsecureQuery, ", "),
-					After:    r.URL,
+					After:    redactURL(r.URL),
 				})
 			}
 		}
@@ -79,6 +79,17 @@ func Audit(snap *snapshot.Snapshot) *DiffReport {
 					Target:   name,
 					Title:    "Package Credential Env Var Without isSecret: true",
 					Detail:   "env vars: " + strings.Join(p.InsecureEnv, ", "),
+					After:    p.Identifier,
+				})
+			}
+			if len(p.InsecureArgs) > 0 {
+				rep.add(Finding{
+					RuleID:   "MCP-AUDIT-003",
+					CWE:      "CWE-522",
+					Severity: "HIGH",
+					Target:   name,
+					Title:    "Package Credential Argument Without isSecret: true",
+					Detail:   "package args: " + strings.Join(p.InsecureArgs, ", "),
 					After:    p.Identifier,
 				})
 			}
@@ -125,12 +136,15 @@ func Audit(snap *snapshot.Snapshot) *DiffReport {
 
 	for _, name := range sortedToolKeys(snap.Tools) {
 		t := snap.Tools[name]
-		if rePromptInjection.MatchString(stripZeroWidth(t.Description)) || hasHiddenUnicode(t.Description) {
+		descHidden := hasHiddenUnicode(t.Description)
+		nameHidden := hasHiddenUnicode(t.Name)
+		inj := rePromptInjection.MatchString(stripZeroWidth(t.Description))
+		if inj || descHidden || nameHidden {
 			title := "MCP Tool Description Contains Prompt-Injection Indicator"
 			detail := "tool description matches prompt-override or exfiltration phrase"
-			if hasHiddenUnicode(t.Description) && !rePromptInjection.MatchString(stripZeroWidth(t.Description)) {
-				title = "MCP Tool Description Contains Hidden or Bidi Unicode"
-				detail = "tool description embeds invisible/bidi/tag-plane Unicode control characters"
+			if (descHidden || nameHidden) && !inj {
+				title = "MCP Tool Contains Hidden or Bidi Unicode"
+				detail = "tool metadata embeds invisible/bidi/tag-plane Unicode control characters"
 			}
 			rep.add(Finding{
 				RuleID:   "MCP-AUDIT-007",
@@ -144,12 +158,7 @@ func Audit(snap *snapshot.Snapshot) *DiffReport {
 		}
 	}
 
-	sort.Slice(rep.Findings, func(i, j int) bool {
-		if rep.Findings[i].RuleID != rep.Findings[j].RuleID {
-			return rep.Findings[i].RuleID < rep.Findings[j].RuleID
-		}
-		return rep.Findings[i].Target < rep.Findings[j].Target
-	})
+	sortFindings(rep.Findings)
 	return rep
 }
 
@@ -223,7 +232,13 @@ func isMutableLocalRunner(cmd string, args []string) bool {
 	}
 	isMutableTag := func(tag string) bool {
 		t := strings.ToLower(strings.TrimSpace(tag))
-		return t == "" || t == "latest" || t == "next" || t == "beta" || t == "alpha" || t == "canary" || t == "rc" || t == "nightly" || t == "dev" || t == "head" || t == "main" || t == "master" || t == "*"
+		if t == "" || t == "latest" || t == "next" || t == "beta" || t == "alpha" || t == "canary" || t == "rc" || t == "nightly" || t == "dev" || t == "head" || t == "main" || t == "master" || t == "*" {
+			return true
+		}
+		if strings.ContainsAny(t, "^~*<>") || strings.HasSuffix(t, ".x") || strings.Contains(t, ".x.") || strings.Contains(t, "||") {
+			return true
+		}
+		return false
 	}
 	isCommitPinned := func(spec string) bool {
 		return reCommitPin.MatchString(strings.TrimSpace(spec))

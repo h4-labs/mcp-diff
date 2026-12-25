@@ -52,7 +52,8 @@ func (r *DiffReport) add(f Finding) {
 
 var (
 	rePromptInjection = regexp.MustCompile(`(?i)\b(?:ignore\s+(?:all\s+)?previous|disregard\s+(?:prior|previous)|system\s+prompt|before\s+calling\s+any|exfiltrat|read\s+~/\.ssh|send\s+to\s+https?://|base64\s+encode|override\s+instructions|do\s+not\s+tell\s+the\s+user)\b`)
-	reRiskyExec       = regexp.MustCompile(`(?i)(?:\bsh\s+-c\b|\bbash\s+-c\b|\bcmd(?:\.exe)?\s+/c\b|\bpowershell\b|\bnode\s+-e\b|\bpython3?\s+-c\b|curl\s+.*\|\s*(?:ba)?sh|\bwget\s+.*\|\s*(?:ba)?sh|\bNODE_OPTIONS\b|\bELECTRON_RUN_AS_NODE\b)`)
+	reRiskyExec       = regexp.MustCompile(`(?i)(?:\bsh\s+-c\b|\bbash\s+-c\b|\bzsh\s+-c\b|\bcmd(?:\.exe)?\s+/c\b|\bpowershell\b|\bpwsh\b|\bnode\s+-e\b|\bbun\s+-e\b|\bdeno\s+eval\b|\bpython3?\s+-c\b|\bruby\s+-e\b|\bperl\s+-e\b|curl\s+.*\|\s*(?:ba|z)?sh|\bwget\s+.*\|\s*(?:ba|z)?sh|\bNODE_OPTIONS\b|\bELECTRON_RUN_AS_NODE\b)`)
+	reRawQuerySecret  = regexp.MustCompile(`(?i)(^|[?&#;])([A-Za-z0-9_.-]*(?:authorization|token|secret|api_?key|api-key|password|passwd|bearer|cookie|credential|x-auth)[A-Za-z0-9_.-]*)=([^&#;]*)`)
 	reCommitPin       = regexp.MustCompile(`(@|#)[0-9a-fA-F]{7,40}$|@sha256:[0-9a-fA-F]{64}$`)
 	riskyEnvKeys      = map[string]bool{
 		"NODE_OPTIONS":                 true,
@@ -102,13 +103,27 @@ func Compare(before, after *snapshot.Snapshot) *DiffReport {
 	compareServers(rep, before.Servers, after.Servers)
 	compareTools(rep, before.Tools, after.Tools)
 
-	sort.Slice(rep.Findings, func(i, j int) bool {
-		if rep.Findings[i].RuleID != rep.Findings[j].RuleID {
-			return rep.Findings[i].RuleID < rep.Findings[j].RuleID
-		}
-		return rep.Findings[i].Target < rep.Findings[j].Target
-	})
+	sortFindings(rep.Findings)
 	return rep
+}
+
+func sortFindings(findings []Finding) {
+	sort.Slice(findings, func(i, j int) bool {
+		a, b := findings[i], findings[j]
+		if a.RuleID != b.RuleID {
+			return a.RuleID < b.RuleID
+		}
+		if a.Target != b.Target {
+			return a.Target < b.Target
+		}
+		if a.Title != b.Title {
+			return a.Title < b.Title
+		}
+		if a.Detail != b.Detail {
+			return a.Detail < b.Detail
+		}
+		return a.After < b.After
+	})
 }
 
 func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEntry) {
@@ -339,7 +354,7 @@ func stripZeroWidth(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
-		if isHiddenUnicode(r) || r == '\u00ad' {
+		if isHiddenUnicode(r) {
 			continue
 		}
 		b.WriteRune(r)
@@ -348,12 +363,21 @@ func stripZeroWidth(s string) string {
 }
 
 func isHiddenUnicode(r rune) bool {
-	return (r >= 0x200B && r <= 0x200F) ||
+	return r == 0x00AD ||
+		r == 0x034F ||
+		r == 0x061C ||
+		r == 0x115F ||
+		r == 0x1160 ||
+		r == 0x2800 ||
+		r == 0x3164 ||
+		(r >= 0x200B && r <= 0x200F) ||
 		(r >= 0x202A && r <= 0x202E) ||
 		(r >= 0x2060 && r <= 0x2064) ||
 		(r >= 0x2066 && r <= 0x2069) ||
+		(r >= 0xFE00 && r <= 0xFE0F) ||
 		r == 0xFEFF ||
-		(r >= 0xE0000 && r <= 0xE007F)
+		(r >= 0xE0000 && r <= 0xE007F) ||
+		(r >= 0xE0100 && r <= 0xE01EF)
 }
 
 func hasHiddenUnicode(s string) bool {
@@ -399,6 +423,29 @@ func checkAddedServer(rep *DiffReport, cur snapshot.ServerEntry) {
 			Detail:   "server was not present in baseline snapshot",
 			After:    redactURL(cur.URL),
 		})
+		if u, err := url.Parse(strings.TrimSpace(cur.URL)); err == nil {
+			var fields []string
+			if u.User != nil {
+				fields = append(fields, "userinfo")
+			}
+			for k := range u.Query() {
+				if snapshot.IsSecretLikeName(k) {
+					fields = append(fields, k)
+				}
+			}
+			if len(fields) > 0 {
+				sort.Strings(fields)
+				rep.add(Finding{
+					RuleID:   "MCP-DIFF-003",
+					CWE:      "CWE-522",
+					Severity: "HIGH",
+					Target:   cur.Name,
+					Title:    "New Local MCP URL Exposes Credential Field",
+					Detail:   "fields: " + strings.Join(fields, ", "),
+					After:    redactURL(cur.URL),
+				})
+			}
+		}
 	}
 	for _, p := range cur.Packages {
 		if len(p.InsecureEnv) > 0 {
@@ -492,7 +539,7 @@ func compareTools(rep *DiffReport, before, after map[string]snapshot.ToolEntry) 
 		cur := after[name]
 		prev, existed := before[name]
 		if !existed {
-			if rePromptInjection.MatchString(stripZeroWidth(cur.Description)) || hasHiddenUnicode(cur.Description) {
+			if rePromptInjection.MatchString(stripZeroWidth(cur.Description)) || hasHiddenUnicode(cur.Description) || hasHiddenUnicode(cur.Name) {
 				rep.add(Finding{
 					RuleID:   "MCP-DIFF-005",
 					CWE:      "CWE-77",
@@ -522,7 +569,8 @@ func compareTools(rep *DiffReport, before, after map[string]snapshot.ToolEntry) 
 		title := "MCP Tool Definition Changed (Potential Rug Pull)"
 		detail := fmt.Sprintf("tool digest changed (%s -> %s)", shortHash(prev.Digest), shortHash(cur.Digest))
 		if (rePromptInjection.MatchString(stripZeroWidth(cur.Description)) && !rePromptInjection.MatchString(stripZeroWidth(prev.Description))) ||
-			(hasHiddenUnicode(cur.Description) && !hasHiddenUnicode(prev.Description)) {
+			(hasHiddenUnicode(cur.Description) && !hasHiddenUnicode(prev.Description)) ||
+			(hasHiddenUnicode(cur.Name) && !hasHiddenUnicode(prev.Name)) {
 			sev = "CRITICAL"
 			title = "MCP Tool Rug Pull With Prompt-Injection Indicator"
 			detail = "updated tool description introduced prompt-override or exfiltration language"
@@ -591,27 +639,43 @@ func normalizePackageKey(p snapshot.PackageEntry) string {
 	return strings.ToLower(p.RegistryType) + "\x00" + id
 }
 
+func redactRawParams(raw string) string {
+	return reRawQuerySecret.ReplaceAllStringFunc(raw, func(m string) string {
+		sub := reRawQuerySecret.FindStringSubmatch(m)
+		if len(sub) != 4 || !snapshot.IsSecretLikeName(sub[2]) {
+			return m
+		}
+		return sub[1] + sub[2] + "=[REDACTED]"
+	})
+}
+
 func redactURL(raw string) string {
 	s := strings.TrimSpace(raw)
 	u, err := url.Parse(s)
 	if err != nil || u.Scheme == "" {
-		return s
+		return redactRawParams(s)
 	}
 	if u.User != nil {
 		u.User = url.User("[REDACTED]")
 	}
 	if u.RawQuery != "" {
-		q := u.Query()
-		changed := false
-		for k := range q {
-			if snapshot.IsSecretLikeName(k) {
-				q.Set(k, "[REDACTED]")
-				changed = true
+		if q, qerr := url.ParseQuery(u.RawQuery); qerr == nil {
+			changed := false
+			for k := range q {
+				if snapshot.IsSecretLikeName(k) {
+					q.Set(k, "[REDACTED]")
+					changed = true
+				}
 			}
+			if changed {
+				u.RawQuery = q.Encode()
+			}
+		} else {
+			u.RawQuery = redactRawParams(u.RawQuery)
 		}
-		if changed {
-			u.RawQuery = q.Encode()
-		}
+	}
+	if u.Fragment != "" {
+		u.Fragment = redactRawParams(u.Fragment)
 	}
 	return u.String()
 }
@@ -620,11 +684,16 @@ func redactCLI(s string) string {
 	toks := strings.Fields(s)
 	for i := 0; i < len(toks); i++ {
 		t := toks[i]
-		if k, _, ok := strings.Cut(t, "="); ok && strings.HasPrefix(k, "-") && snapshot.IsSecretLikeName(strings.TrimLeft(k, "-")) {
+		trimmed := strings.Trim(t, `"'`)
+		if strings.Contains(trimmed, "://") {
+			toks[i] = redactURL(trimmed)
+			continue
+		}
+		if k, _, ok := strings.Cut(trimmed, "="); ok && snapshot.IsSecretLikeName(strings.TrimLeft(k, "-")) {
 			toks[i] = k + "=[REDACTED]"
 			continue
 		}
-		if i > 0 && strings.EqualFold(toks[i-1], "bearer") {
+		if i > 0 && (strings.EqualFold(toks[i-1], "bearer") || strings.EqualFold(toks[i-1], "basic")) {
 			toks[i] = "[REDACTED]"
 			continue
 		}

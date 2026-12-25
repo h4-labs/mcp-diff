@@ -27,17 +27,17 @@ Compares two Model Context Protocol (MCP) JSON snapshots offline (`mcp-diff diff
 | `MCP-DIFF-002` | `HIGH` | Transport downgraded (`streamable-http` → `sse`) or scheme downgraded (`https://` → `http://`) |
 | `MCP-DIFF-003` | `HIGH` | New credential-like header, query param, or env var declared without `isSecret: true` |
 | `MCP-DIFF-004` | `MEDIUM` | Immutable `@sha256:` package pin removed or new unpinned OCI image added |
-| `MCP-DIFF-005` | `HIGH` / `CRITICAL` | Tool definition/schema digest changed (potential rug pull); `CRITICAL` when prompt-override or exfiltration indicators are introduced |
+| `MCP-DIFF-005` | `HIGH` / `CRITICAL` | Tool definition/schema digest changed (potential rug pull); `CRITICAL` when prompt-override, exfiltration indicators, or hidden/bidi/variation-selector Unicode are introduced |
 | `MCP-DIFF-006` | `MEDIUM` / `HIGH` | Local `stdio` MCP server command/arguments added or changed (`HIGH` on shell wrappers, `curl\|sh`, `NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`) |
 | `MCP-DIFF-007` | `LOW` | Source repository provenance URL changed or removed |
-| `MCP-DIFF-008` | `MEDIUM` / `HIGH` | New env var key added to local MCP server (`HIGH` for `NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `PYTHONSTARTUP`, `PYTHONPATH`, `NODE_TLS_REJECT_UNAUTHORIZED`, `SSL_CERT_FILE`) |
+| `MCP-DIFF-008` | `MEDIUM` / `HIGH` | New env var key added to local MCP server (`HIGH` for 31 runtime/hijack keys including `NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `PYTHONSTARTUP`, `PYTHONPATH`, `NODE_TLS_REJECT_UNAUTHORIZED`, `SSL_CERT_FILE`, `UV_EXTRA_INDEX_URL`, `GIT_SSH_COMMAND`, `HF_ENDPOINT`, etc.) |
 | `MCP-DIFF-009` | `LOW` / `MEDIUM` | MCP tool added (`MEDIUM`) or removed (`LOW`) in `tools/list` snapshots |
-| `MCP-DIFF-010` | `MEDIUM` | Remote MCP header definition added relative to baseline (`CWE-522`, names only; never leaks values) |
+| `MCP-DIFF-010` | `MEDIUM` | Remote MCP header definition or local `headers` key added relative to baseline (`CWE-522`, names only; never leaks values) |
 
 ## Supported Formats (Auto-Detected)
 
 1. **Official MCP Registry snapshots** (`{"servers": [{"server": {...}}]}` or flat array)
-2. **Local client configs** (`{"mcpServers": {...}}`, Claude Code `{"projects": {"<path>": {"mcpServers": {...}}}}`, and OpenCode `{"mcp": {...}}` with string or array `command` forms)
+2. **Local client configs** (`{"mcpServers": {...}}`, VS Code `{"servers": {...}}` object map, Claude Code `{"projects": {"<path>": {"mcpServers": {...}}}}`, and OpenCode `{"mcp": {...}}` with string/array `command` and `env`/`environment`)
 3. **`tools/list` snapshots** (`{"tools": [{"name", "description", "inputSchema"}]}`) with canonical key-order-independent SHA-256 hashing
 
 ## Install

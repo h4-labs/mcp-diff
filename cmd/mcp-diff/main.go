@@ -76,6 +76,10 @@ func runAudit(args []string, stdout, stderr io.Writer) int {
 }
 
 func emitReport(rep *diff.DiffReport, format, outPath, failOn, sub string, stdout, stderr io.Writer) int {
+	if err := validateFailOn(failOn); err != nil {
+		fmt.Fprintf(stderr, "mcp-diff %s: %v\n", sub, err)
+		return 2
+	}
 	var out []byte
 	var err error
 	switch strings.ToLower(format) {
@@ -178,6 +182,15 @@ func runDemo(stdout io.Writer) int {
 	return 0
 }
 
+func validateFailOn(threshold string) error {
+	switch strings.ToLower(strings.TrimSpace(threshold)) {
+	case "none", "", "critical", "high", "medium", "low":
+		return nil
+	default:
+		return fmt.Errorf("invalid --fail-on %q (expected critical, high, medium, low, or none)", threshold)
+	}
+}
+
 func shouldFail(rep *diff.DiffReport, threshold string) bool {
 	switch strings.ToLower(strings.TrimSpace(threshold)) {
 	case "none", "":
@@ -191,6 +204,6 @@ func shouldFail(rep *diff.DiffReport, threshold string) bool {
 	case "low":
 		return len(rep.Findings) > 0
 	default:
-		return rep.CriticalCount > 0 || rep.HighCount > 0
+		return false
 	}
 }

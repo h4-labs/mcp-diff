@@ -21,6 +21,7 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -race -cover ./...
+      - run: python3 -m unittest scripts/test_diff_censuses.py
       - run: CGO_ENABLED=0 go build ./cmd/mcp-diff
 
   windows-build:

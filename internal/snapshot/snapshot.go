@@ -49,6 +49,7 @@ type PackageEntry struct {
 	Version      string   `json:"version,omitempty"`
 	PinnedDigest bool     `json:"pinnedDigest"`
 	InsecureEnv  []string `json:"insecureEnv,omitempty"`
+	InsecureArgs []string `json:"insecureArgs,omitempty"`
 }
 
 // ServerEntry normalizes either a registry manifest or a local stdio/HTTP server entry.
@@ -114,13 +115,30 @@ func ParseBytes(data []byte) (*Snapshot, error) {
 		return nil, fmt.Errorf("parse json object: %w", err)
 	}
 	if raw, ok := top["servers"]; ok {
-		var wrapped []rawRegistryEnvelope
-		if err := json.Unmarshal(raw, &wrapped); err == nil && len(wrapped) > 0 && wrapped[0].Server.Name != "" {
-			list := make([]rawRegistryServer, 0, len(wrapped))
-			for _, w := range wrapped {
-				list = append(list, w.Server)
+		trimmedRaw := strings.TrimSpace(string(raw))
+		if strings.HasPrefix(trimmedRaw, "{") {
+			return fromLocalMap(raw)
+		}
+		var probe []map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &probe); err == nil {
+			isWrapped := false
+			for _, obj := range probe {
+				if _, hasSrv := obj["server"]; hasSrv {
+					isWrapped = true
+					break
+				}
 			}
-			return fromRegistryList(list), nil
+			if isWrapped {
+				var wrapped []rawRegistryEnvelope
+				if err := json.Unmarshal(raw, &wrapped); err != nil {
+					return nil, fmt.Errorf("parse wrapped registry servers: %w", err)
+				}
+				list := make([]rawRegistryServer, 0, len(wrapped))
+				for _, w := range wrapped {
+					list = append(list, w.Server)
+				}
+				return fromRegistryList(list), nil
+			}
 		}
 		var flat []rawRegistryServer
 		if err := json.Unmarshal(raw, &flat); err == nil {
@@ -192,11 +210,12 @@ type rawKVDef struct {
 }
 
 type rawLocalServer struct {
-	Command json.RawMessage   `json:"command"`
-	Args    []string          `json:"args"`
-	Env     map[string]any    `json:"env"`
-	URL     string            `json:"url"`
-	Headers map[string]string `json:"headers"`
+	Command     json.RawMessage   `json:"command"`
+	Args        []string          `json:"args"`
+	Env         map[string]any    `json:"env"`
+	Environment map[string]any    `json:"environment"`
+	URL         string            `json:"url"`
+	Headers     map[string]string `json:"headers"`
 }
 
 type rawTool struct {
@@ -280,13 +299,23 @@ func fromRegistryList(list []rawRegistryServer) *Snapshot {
 					pe.InsecureEnv = append(pe.InsecureEnv, ev.Name)
 				}
 			}
+			for _, pa := range p.PackageArguments {
+				if IsSecretLikeName(pa.Name) && !pa.IsSecret {
+					pe.InsecureArgs = append(pe.InsecureArgs, pa.Name)
+				}
+			}
 			sort.Strings(pe.InsecureEnv)
+			sort.Strings(pe.InsecureArgs)
 			se.Packages = append(se.Packages, pe)
 		}
 		sort.Slice(se.Packages, func(i, j int) bool {
 			return se.Packages[i].Identifier < se.Packages[j].Identifier
 		})
-		snap.Servers[se.Name] = se
+		key := se.Name
+		if prev, dup := snap.Servers[key]; dup && prev.Version != se.Version && se.Version != "" {
+			key = se.Name + "@" + se.Version
+		}
+		snap.Servers[key] = se
 	}
 	return snap
 }
@@ -349,8 +378,15 @@ func fromLocalMap(raw json.RawMessage) (*Snapshot, error) {
 		Servers: make(map[string]ServerEntry, len(m)),
 	}
 	for name, ls := range m {
-		envKeys := make([]string, 0, len(ls.Env))
+		envSet := make(map[string]bool, len(ls.Env)+len(ls.Environment))
 		for k := range ls.Env {
+			envSet[k] = true
+		}
+		for k := range ls.Environment {
+			envSet[k] = true
+		}
+		envKeys := make([]string, 0, len(envSet))
+		for k := range envSet {
 			envKeys = append(envKeys, k)
 		}
 		sort.Strings(envKeys)

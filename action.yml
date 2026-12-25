@@ -41,8 +41,12 @@ runs:
 
     - name: Build mcp-diff CLI
       shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
       run: |
-        go -C "${{ github.action_path }}" build -o "${RUNNER_TEMP}/mcp-diff" ./cmd/mcp-diff
+        BIN="${RUNNER_TEMP}/mcp-diff"
+        case "${RUNNER_OS:-}" in Windows) BIN="${BIN}.exe" ;; esac
+        go -C "$ACTION_PATH" build -o "$BIN" ./cmd/mcp-diff
 
     - name: Run mcp-diff
       shell: bash
@@ -54,14 +58,16 @@ runs:
         FAIL_ON: ${{ inputs.fail-on }}
         OUT: ${{ inputs.output }}
       run: |
+        BIN="${RUNNER_TEMP}/mcp-diff"
+        case "${RUNNER_OS:-}" in Windows) BIN="${BIN}.exe" ;; esac
         if [ "$MODE" = "audit" ]; then
-          "${RUNNER_TEMP}/mcp-diff" audit \
+          "$BIN" audit \
             --format "$FORMAT" \
             --fail-on "$FAIL_ON" \
             --out "$OUT" \
             "$AFTER"
         else
-          "${RUNNER_TEMP}/mcp-diff" diff \
+          "$BIN" diff \
             --format "$FORMAT" \
             --fail-on "$FAIL_ON" \
             --out "$OUT" \

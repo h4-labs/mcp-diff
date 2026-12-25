@@ -73,7 +73,7 @@ func TestMarkdownAndSARIF(t *testing.T) {
 		t.Fatal(err)
 	}
 	uri2 := sdoc2["runs"].([]any)[0].(map[string]any)["results"].([]any)[0].(map[string]any)["locations"].([]any)[0].(map[string]any)["physicalLocation"].(map[string]any)["artifactLocation"].(map[string]any)["uri"].(string)
-	if uri2 != "C:/my%20dir/mcp%231.json" {
-		t.Fatalf("got SARIF URI %q, want %q", uri2, "C:/my%20dir/mcp%231.json")
+	if uri2 != "file:///C:/my%20dir/mcp%231.json" {
+		t.Fatalf("got SARIF URI %q, want %q", uri2, "file:///C:/my%20dir/mcp%231.json")
 	}
 }

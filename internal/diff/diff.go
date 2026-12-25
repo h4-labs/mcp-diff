@@ -407,19 +407,23 @@ func checkAddedServer(rep *DiffReport, cur snapshot.ServerEntry) {
 		}
 	}
 	if len(cur.EnvKeys) > 0 {
+		var risky []string
 		for _, k := range cur.EnvKeys {
 			if riskyEnvKeys[strings.ToUpper(k)] {
-				rep.add(Finding{
-					RuleID:   "MCP-DIFF-008",
-					CWE:      "CWE-426",
-					Severity: "HIGH",
-					Target:   cur.Name,
-					Title:    "New Local MCP Server Uses High-Risk Runtime Environment Variable",
-					Detail:   "env var: " + k,
-					After:    k,
-				})
-				break
+				risky = append(risky, k)
 			}
+		}
+		if len(risky) > 0 {
+			sort.Strings(risky)
+			rep.add(Finding{
+				RuleID:   "MCP-DIFF-008",
+				CWE:      "CWE-426",
+				Severity: "HIGH",
+				Target:   cur.Name,
+				Title:    "New Local MCP Server Uses High-Risk Runtime Environment Variable",
+				Detail:   "env vars: " + strings.Join(risky, ", "),
+				After:    strings.Join(risky, ", "),
+			})
 		}
 	}
 	if cur.Command != "" {
@@ -456,7 +460,7 @@ func checkNewInsecureFields(rep *DiffReport, name string, prev, cur snapshot.Rem
 		Target:   name,
 		Title:    "New Credential Header/Query Without isSecret: true",
 		Detail:   "fields: " + strings.Join(fields, ", "),
-		After:    cur.URL,
+		After:    redactURL(cur.URL),
 	})
 }
 

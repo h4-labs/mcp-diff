@@ -59,3 +59,62 @@ func TestPromptInjectionDefeatsZeroWidthAndNewlines(t *testing.T) {
 		t.Fatalf("expected CRITICAL MCP-DIFF-005 for zero-width/newline prompt injection, got %+v", rep.Findings)
 	}
 }
+
+func TestCheckNewInsecureFieldsRedactsURLAndCollectsAllRiskyEnvVars(t *testing.T) {
+	before, err := snapshot.ParseBytes([]byte(`{
+		"servers": [{
+			"name": "io.example/srv",
+			"remotes": [{"type":"streamable-http","url":"https://user:old@mcp.example/v1?api_key=OLDSECRET"}]
+		}]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := snapshot.ParseBytes([]byte(`{
+		"servers": [{
+			"name": "io.example/srv",
+			"remotes": [{"type":"streamable-http","url":"https://user:old@mcp.example/v1?api_key=OLDSECRET","headers":[{"name":"Authorization","isSecret":false}]}]
+		}],
+		"mcpServers": {
+			"local": {
+				"command": "node",
+				"args": ["srv.js"],
+				"env": {"NODE_OPTIONS":"x","LD_PRELOAD":"y"}
+			}
+		}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Compare registry remote header addition (redacted URL).
+	rep := Compare(before, after)
+	saw003 := false
+	for _, f := range rep.Findings {
+		if f.RuleID == "MCP-DIFF-003" {
+			saw003 = true
+			if strings.Contains(f.After, "OLDSECRET") || strings.Contains(f.After, "user:old") {
+				t.Fatalf("raw secret leaked in MCP-DIFF-003 After: %+v", f)
+			}
+		}
+	}
+	if !saw003 {
+		t.Fatalf("expected MCP-DIFF-003 finding, got %+v", rep.Findings)
+	}
+
+	// Compare local newly-added server with two risky env vars (both collected).
+	bLocal, _ := snapshot.ParseBytes([]byte(`{"mcpServers":{}}`))
+	aLocal, err := snapshot.ParseBytes([]byte(`{"mcpServers":{"local":{"command":"node","args":["srv.js"],"env":{"NODE_OPTIONS":"x","LD_PRELOAD":"y"}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repL := Compare(bLocal, aLocal)
+	sawBoth := false
+	for _, f := range repL.Findings {
+		if f.RuleID == "MCP-DIFF-008" && strings.Contains(f.After, "LD_PRELOAD") && strings.Contains(f.After, "NODE_OPTIONS") {
+			sawBoth = true
+		}
+	}
+	if !sawBoth {
+		t.Fatalf("expected both LD_PRELOAD and NODE_OPTIONS in MCP-DIFF-008, got %+v", repL.Findings)
+	}
+}

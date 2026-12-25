@@ -81,7 +81,7 @@ def fetch_page(cursor: str | None, limit: int, timeout: int) -> dict:
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, http.client.IncompleteRead, json.JSONDecodeError, OSError) as exc:
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, http.client.IncompleteRead, json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
             status = getattr(exc, "code", None)
             if status in (429, 500, 502, 503, 504) or status is None:
                 if attempt == 4:
@@ -224,7 +224,7 @@ def run_census(
                     if host:
                         remote_hosts[host] += 1
                         srv_hosts.add(host)
-                    if pu.scheme.lower() in ("http", "ws") and host not in ("localhost", "127.0.0.1", "::1"):
+                    if pu.scheme.lower() in ("http", "ws") and host and host not in ("localhost", "127.0.0.1", "::1"):
                         has_http = True
                     if pu.username or pu.password:
                         has_userinfo = True
@@ -354,7 +354,7 @@ def run_census(
             "oci_pinned_cnt",
         ]
         def safe_csv_cell(v):
-            if isinstance(v, str) and v and v[0] in ("=", "+", "-", "@"):
+            if isinstance(v, str) and v and v[0] in ("=", "+", "-", "@", "\t", "\r"):
                 return "'" + v
             return v
 

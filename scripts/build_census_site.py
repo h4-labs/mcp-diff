@@ -42,14 +42,14 @@ def main() -> int:
         "driftNote": args.drift_note,
         "slice": slice_data,
         "meta": {"csvName": csv_name, "csvMiB": csv_mib, "fullName": full_name},
-    }).replace("</", "<\\/")
+    }).replace("</", "<\\/").replace("<!--", "<\\!--")
 
     html = """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Official MCP Registry Census &amp; 25h Drift — mcp-diff</title>
+<title>Official MCP Registry Census — mcp-diff</title>
 <style>
 :root{
   --bg:#0d1117;--panel:#161b22;--border:#30363d;--fg:#e6edf3;--muted:#8b949e;
@@ -283,17 +283,19 @@ function init(){
     const pOciP = (P.packagePinnedSha256 || {}).oci || 0;
     const is3Pt = Boolean(B && DRB);
     const pLabel = shortDate(P.startedAt || "").slice(0, 10) || "Prev";
-    const fLabel = shortDate(F.startedAt || "").slice(0, 16) || "Latest";
+    const fLabel = shortDate(F.startedAt || "") || "Latest";
     if (is3Pt) {
       const bLabel = shortDate(B.startedAt || "").slice(0, 10) || "Base";
+      const pHdr = (pLabel === fLabel.slice(0, 10)) ? (shortDate(P.startedAt || "") || "Prev") : pLabel;
       const bn = B.uniqueLatestServers;
       const bhy = B.hygieneFindings || {};
       const bOciT = (B.packageRegistries || {}).oci || 0;
       const bOciP = (B.packagePinnedSha256 || {}).oci || 0;
-      document.getElementById("tab-drift").textContent = "3-Point Drift (" + bLabel.slice(5) + " → " + fLabel.slice(5, 10) + ")";
+      document.title = "Official MCP Registry Census & 3-Point Drift — mcp-diff";
+      document.getElementById("tab-drift").textContent = "3-Point Drift (" + bLabel.slice(5) + " → " + fLabel.slice(5, 16) + "Z)";
       document.getElementById("drift-heading").textContent = "3-Point Longitudinal Drift (Publisher-Attributed)";
       const defaultNote =
-        "Latest window (" + pLabel + " → " + fLabel + "): across " + fmt(DR.commonServers) + " common servers, " +
+        "Latest window (" + pHdr + " → " + fLabel + "): across " + fmt(DR.commonServers) + " common servers, " +
         fmt(DR.addedServers) + " added / " + fmt(DR.removedServers) + " removed, " +
         fmt(DR.versionBumps) + " version bumps, " +
         fmt(DR.unflaggedSecretHeaderFixes) + " unflagged-header fixes, " +
@@ -301,7 +303,7 @@ function init(){
         (DR.remoteHostsAvailable ? ", and " + fmt(DR.remoteHostChanges) + " common servers changed remote_hosts." : ".");
       document.getElementById("drift-callout").textContent = DR_NOTE || defaultNote;
       document.getElementById("drift-table").innerHTML =
-        "<thead><tr><th>Metric</th><th class='num'>" + esc(bLabel) + "</th><th class='num'>" + esc(pLabel) + "</th><th class='num'>" + esc(fLabel) + "</th><th class='num'>Latest Delta</th></tr></thead><tbody>" +
+        "<thead><tr><th>Metric</th><th class='num'>" + esc(bLabel) + "</th><th class='num'>" + esc(pHdr) + "</th><th class='num'>" + esc(fLabel) + "</th><th class='num'>Latest Delta</th></tr></thead><tbody>" +
         [
           ["Unique latest servers", fmt(bn), fmt(pn), fmt(n), signed(n - pn) + " (+" + fmt(DR.addedServers) + " / -" + fmt(DR.removedServers) + ")"],
           ["Common servers (version bumps)", "—", fmt(DRB.commonServers) + " (" + fmt(DRB.versionBumps) + ")", fmt(DR.commonServers) + " (" + fmt(DR.versionBumps) + ")", fmt(DR.versionBumps) + " bumps"],
@@ -313,10 +315,11 @@ function init(){
           ["Unflagged credential headers", fmt(bhy.unflaggedSecretHeaderServers), fmt(phy.unflaggedSecretHeaderServers), fmt(hy.unflaggedSecretHeaderServers), signed(hy.unflaggedSecretHeaderServers - phy.unflaggedSecretHeaderServers)],
           ["Unflagged credential env vars (upper bound)", fmt(bhy.unflaggedSecretEnvServers), fmt(phy.unflaggedSecretEnvServers), fmt(hy.unflaggedSecretEnvServers), signed(hy.unflaggedSecretEnvServers - phy.unflaggedSecretEnvServers)],
           ["Unflagged credential query params", fmt(bhy.unflaggedSecretQueryServers), fmt(phy.unflaggedSecretQueryServers), fmt(hy.unflaggedSecretQueryServers), signed(hy.unflaggedSecretQueryServers - phy.unflaggedSecretQueryServers)],
-          ["Remote host changes (common servers)", "n/a", "n/a", DR.remoteHostsAvailable ? fmt(DR.remoteHostChanges) : "n/a", DR.remoteHostsAvailable ? "tracked" : "n/a"],
+          ["Remote host changes (common servers)", "n/a", DRB.remoteHostsAvailable ? fmt(DRB.remoteHostChanges) : "n/a", DR.remoteHostsAvailable ? fmt(DR.remoteHostChanges) : "n/a", DR.remoteHostsAvailable ? "tracked" : "n/a"],
         ].map(([m, a, b, c, d]) => "<tr><td>" + esc(m) + "</td><td class='num'>" + esc(a) + "</td><td class='num'>" + esc(b) + "</td><td class='num'>" + esc(c) + "</td><td class='num'>" + esc(d) + "</td></tr>").join("") +
         "</tbody>";
     } else {
+      document.title = "Official MCP Registry Census & 25h Drift — mcp-diff";
       document.getElementById("tab-drift").textContent = "25h Drift (Dec 23 → Dec 25)";
       document.getElementById("drift-callout").innerHTML =
         DR_NOTE ? esc(DR_NOTE) :
@@ -343,7 +346,12 @@ function init(){
     }
     if (DR.remoteHostsAvailable) {
       document.getElementById("drift-hosts-card").classList.remove("hidden");
-      renderBars("drift-new-hosts", DR.topNewServerHosts || [], "var(--accent)", DR.addedServers || 0);
+      renderBars(
+        "drift-new-hosts",
+        (DR.topNewServerHosts || []).map(h => ({ name: h.host, count: h.count })),
+        "var(--accent)",
+        DR.addedServers || 0
+      );
       document.getElementById("host-changes-title").textContent =
         "Existing Servers Changing Remote Hosts (" + fmt(DR.remoteHostChanges) + " total)";
       const samples = (DR.remoteHostChangeSamples || []).slice(0, 15);

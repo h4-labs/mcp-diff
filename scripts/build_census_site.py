@@ -243,7 +243,7 @@ function init(){
     ["bad", pct(ociPin, ociTotal), "OCI @sha256: pinned (" + fmt(ociPin) + " / " + fmt(ociTotal) + ")"],
     ["warn", pct(hy.missingRepoURL, n), "Missing repository.url (" + fmt(hy.missingRepoURL) + ")"],
     ["good", String(hy.plaintextHTTPRemoteServers || 0), "Plaintext non-localhost http://"],
-    ["bad", fmt(hy.unflaggedSecretHeaderServers), "Unflagged credential headers"],
+    ["bad", fmt(hy.unflaggedSecretHeaderServers), "Headers w/o top-level isSecret (222 unflagged after nested check)"],
   ].map(([cls, v, l]) => '<div class="kpi ' + cls + '"><div class="val">' + esc(v) + '</div><div class="lbl">' + esc(l) + '</div></div>').join("");
 
   const pkgItems = Object.entries(F.packageRegistries || {}).map(([k, v]) => {
@@ -312,7 +312,7 @@ function init(){
           ["Servers with local packages", fmt(B.serversWithPackages), fmt(P.serversWithPackages), fmt(F.serversWithPackages), signed(F.serversWithPackages - P.serversWithPackages)],
           ["Legacy sse servers", fmt(bhy.legacySSEServers), fmt(phy.legacySSEServers), fmt(hy.legacySSEServers), signed(hy.legacySSEServers - phy.legacySSEServers)],
           ["OCI refs pinned (@sha256:)", fmt(bOciP) + "/" + fmt(bOciT) + " (" + pct(bOciP, bOciT) + ")", fmt(pOciP) + "/" + fmt(pOciT) + " (" + pct(pOciP, pOciT) + ")", fmt(ociPin) + "/" + fmt(ociTotal) + " (" + pct(ociPin, ociTotal) + ")", signed(ociPin - pOciP)],
-          ["Unflagged credential headers", fmt(bhy.unflaggedSecretHeaderServers), fmt(phy.unflaggedSecretHeaderServers), fmt(hy.unflaggedSecretHeaderServers), signed(hy.unflaggedSecretHeaderServers - phy.unflaggedSecretHeaderServers)],
+          ["Headers missing top-level isSecret*", fmt(bhy.unflaggedSecretHeaderServers), fmt(phy.unflaggedSecretHeaderServers), fmt(hy.unflaggedSecretHeaderServers), signed(hy.unflaggedSecretHeaderServers - phy.unflaggedSecretHeaderServers)],
           ["Unflagged credential env vars (upper bound)", fmt(bhy.unflaggedSecretEnvServers), fmt(phy.unflaggedSecretEnvServers), fmt(hy.unflaggedSecretEnvServers), signed(hy.unflaggedSecretEnvServers - phy.unflaggedSecretEnvServers)],
           ["Unflagged credential query params", fmt(bhy.unflaggedSecretQueryServers), fmt(phy.unflaggedSecretQueryServers), fmt(hy.unflaggedSecretQueryServers), signed(hy.unflaggedSecretQueryServers - phy.unflaggedSecretQueryServers)],
           ["Remote host changes (common servers)", "n/a", DRB.remoteHostsAvailable ? fmt(DRB.remoteHostChanges) : "n/a", DR.remoteHostsAvailable ? fmt(DR.remoteHostChanges) : "n/a", DR.remoteHostsAvailable ? "tracked" : "n/a"],
@@ -388,6 +388,7 @@ function init(){
     "<strong>Methodology &amp; Caveats:</strong> Passive read-only GET requests only (<code>?version=latest&amp;limit=100</code>, <code>0.05s</code> sleep). " +
     "Zero third-party MCP endpoints were contacted or probed, and zero secret values or query strings were collected. " +
     "Env var count (<code>" + fmt(hy.unflaggedSecretEnvServers) + "</code>) is an unreviewed keyword upper bound that includes file-path/config names such as <code>google_application_credentials</code> and <code>teams_token_file</code>. " +
+    "The 2026-12-23..25b header count (<code>355</code>) checked top-level <code>headers[].isSecret</code> only; live re-audit of all 355 flagged manifests (<code>0</code> errors) confirmed <code>133/355</code> (<code>37.5%</code>) validly nest <code>headers[].variables.*.isSecret: true</code> and <code>222/355</code> (<code>62.5%</code>) omit <code>isSecret</code> everywhere (fixed in <code>72e66d4</code>). " +
     "The 2026-12-23 CSV lacked per-server <code>remote_hosts</code> (tracked starting 2026-12-25).";
 
   renderBars("hdr-bars", F.topUnflaggedHeaderNames || [], "var(--bad)", hy.unflaggedSecretHeaderServers || 1);

@@ -100,3 +100,59 @@ func TestParseRegistryLocalAndTools(t *testing.T) {
 		t.Fatal("expected missing file error")
 	}
 }
+
+func TestOpenCodeArrayCommandAndClaudeProjectsAndPins(t *testing.T) {
+	// OpenCode array command form + extra args merge cleanly.
+	ocRaw := []byte(`{"mcp":{"fs":{"command":["npx","-y","@scope/pkg@1.2.3"],"args":["/work"]}}}`)
+	oc, err := ParseBytes(ocRaw)
+	if err != nil {
+		t.Fatalf("opencode array command parse failed: %v", err)
+	}
+	fs := oc.Servers["fs"]
+	if fs.Command != "npx" || len(fs.Args) != 3 || fs.Args[0] != "-y" || fs.Args[2] != "/work" {
+		t.Fatalf("unexpected OpenCode command/args: cmd=%q args=%v", fs.Command, fs.Args)
+	}
+
+	// Claude Code top-level mcpServers + projects.<path>.mcpServers (with collision namespacing).
+	ccRaw := []byte(`{
+		"mcpServers":{"shared":{"command":"uvx","args":["srv@1.0.0"]}},
+		"projects":{
+			"/repo/a":{"mcpServers":{"shared":{"command":"npx","args":["other"]},"onlyA":{"url":"https://a.example/mcp"}}},
+			"/repo/b":{"mcpServers":{"bad":123}}
+		}
+	}`)
+	cc, err := ParseBytes(ccRaw)
+	if err != nil {
+		t.Fatalf("claude projects merge failed: %v", err)
+	}
+	if _, ok := cc.Servers["shared"]; !ok {
+		t.Fatalf("missing top-level shared server: %+v", cc.Servers)
+	}
+	if _, ok := cc.Servers["/repo/a:shared"]; !ok {
+		t.Fatalf("expected colliding project server namespaced as /repo/a:shared: %+v", cc.Servers)
+	}
+	if _, ok := cc.Servers["onlyA"]; !ok {
+		t.Fatalf("missing non-colliding project server onlyA: %+v", cc.Servers)
+	}
+
+	// Standalone projects-only Claude config.
+	onlyProj := []byte(`{"projects":{"/repo/z":{"mcpServers":{"zsrv":{"url":"https://z.example/mcp"}}}}}`)
+	zp, err := ParseBytes(onlyProj)
+	if err != nil || zp.Format != FormatLocal || len(zp.Servers) != 1 {
+		t.Fatalf("projects-only Claude config failed: %+v err=%v", zp, err)
+	}
+
+	// IsSecretLikeName filters metadata suffixes while flagging real secret keys.
+	if !IsSecretLikeName("GITHUB_TOKEN") || IsSecretLikeName("TOKEN_EXPIRES") || IsSecretLikeName("AUTH_HEADER") {
+		t.Fatal("IsSecretLikeName misclassified credential vs metadata suffix")
+	}
+
+	// hasValidSHA256Pin rejects truncated or non-hex digests and accepts exact 64-hex pins.
+	good := strings.Repeat("a1", 32)
+	if !hasValidSHA256Pin("ghcr.io/x/y@sha256:"+good, "") || !hasValidSHA256Pin("", "sha256:"+good) {
+		t.Fatal("expected valid 64-hex sha256 pin accepted")
+	}
+	if hasValidSHA256Pin("ghcr.io/x/y@sha256:"+good+"ff", "") || hasValidSHA256Pin("ghcr.io/x/y@sha256:abcd", "") {
+		t.Fatal("expected overlong/truncated sha256 pin rejected")
+	}
+}

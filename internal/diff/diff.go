@@ -339,13 +339,30 @@ func stripZeroWidth(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
-		switch r {
-		case '\u200b', '\u200c', '\u200d', '\u200e', '\u200f', '\ufeff', '\u2060', '\u00ad':
+		if isHiddenUnicode(r) || r == '\u00ad' {
 			continue
 		}
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+func isHiddenUnicode(r rune) bool {
+	return (r >= 0x200B && r <= 0x200F) ||
+		(r >= 0x202A && r <= 0x202E) ||
+		(r >= 0x2060 && r <= 0x2064) ||
+		(r >= 0x2066 && r <= 0x2069) ||
+		r == 0xFEFF ||
+		(r >= 0xE0000 && r <= 0xE007F)
+}
+
+func hasHiddenUnicode(s string) bool {
+	for _, r := range s {
+		if isHiddenUnicode(r) {
+			return true
+		}
+	}
+	return false
 }
 
 func checkAddedServer(rep *DiffReport, cur snapshot.ServerEntry) {
@@ -475,7 +492,7 @@ func compareTools(rep *DiffReport, before, after map[string]snapshot.ToolEntry) 
 		cur := after[name]
 		prev, existed := before[name]
 		if !existed {
-			if rePromptInjection.MatchString(stripZeroWidth(cur.Description)) {
+			if rePromptInjection.MatchString(stripZeroWidth(cur.Description)) || hasHiddenUnicode(cur.Description) {
 				rep.add(Finding{
 					RuleID:   "MCP-DIFF-005",
 					CWE:      "CWE-77",
@@ -504,7 +521,8 @@ func compareTools(rep *DiffReport, before, after map[string]snapshot.ToolEntry) 
 		sev := "HIGH"
 		title := "MCP Tool Definition Changed (Potential Rug Pull)"
 		detail := fmt.Sprintf("tool digest changed (%s -> %s)", shortHash(prev.Digest), shortHash(cur.Digest))
-		if rePromptInjection.MatchString(stripZeroWidth(cur.Description)) && !rePromptInjection.MatchString(stripZeroWidth(prev.Description)) {
+		if (rePromptInjection.MatchString(stripZeroWidth(cur.Description)) && !rePromptInjection.MatchString(stripZeroWidth(prev.Description))) ||
+			(hasHiddenUnicode(cur.Description) && !hasHiddenUnicode(prev.Description)) {
 			sev = "CRITICAL"
 			title = "MCP Tool Rug Pull With Prompt-Injection Indicator"
 			detail = "updated tool description introduced prompt-override or exfiltration language"

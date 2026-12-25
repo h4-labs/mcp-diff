@@ -125,14 +125,20 @@ func Audit(snap *snapshot.Snapshot) *DiffReport {
 
 	for _, name := range sortedToolKeys(snap.Tools) {
 		t := snap.Tools[name]
-		if rePromptInjection.MatchString(t.Description) {
+		if rePromptInjection.MatchString(stripZeroWidth(t.Description)) || hasHiddenUnicode(t.Description) {
+			title := "MCP Tool Description Contains Prompt-Injection Indicator"
+			detail := "tool description matches prompt-override or exfiltration phrase"
+			if hasHiddenUnicode(t.Description) && !rePromptInjection.MatchString(stripZeroWidth(t.Description)) {
+				title = "MCP Tool Description Contains Hidden or Bidi Unicode"
+				detail = "tool description embeds invisible/bidi/tag-plane Unicode control characters"
+			}
 			rep.add(Finding{
 				RuleID:   "MCP-AUDIT-007",
 				CWE:      "CWE-77",
 				Severity: "CRITICAL",
 				Target:   name,
-				Title:    "MCP Tool Description Contains Prompt-Injection Indicator",
-				Detail:   "tool description matches prompt-override or exfiltration phrase",
+				Title:    title,
+				Detail:   detail,
 				After:    truncate(t.Description, 140),
 			})
 		}

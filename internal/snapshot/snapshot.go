@@ -136,7 +136,21 @@ func ParseBytes(data []byte) (*Snapshot, error) {
 		return fromToolsList(tools), nil
 	}
 	if raw, ok := top["mcpServers"]; ok {
-		return fromLocalMap(raw)
+		snap, err := fromLocalMap(raw)
+		if err != nil {
+			return nil, err
+		}
+		if projRaw, hasProj := top["projects"]; hasProj {
+			mergeClaudeProjectServers(snap, projRaw)
+		}
+		return snap, nil
+	}
+	if raw, ok := top["projects"]; ok {
+		snap := &Snapshot{Format: FormatLocal, Servers: map[string]ServerEntry{}}
+		mergeClaudeProjectServers(snap, raw)
+		if len(snap.Servers) > 0 {
+			return snap, nil
+		}
 	}
 	if raw, ok := top["mcp"]; ok {
 		return fromLocalMap(raw)
@@ -178,7 +192,7 @@ type rawKVDef struct {
 }
 
 type rawLocalServer struct {
-	Command string            `json:"command"`
+	Command json.RawMessage   `json:"command"`
 	Args    []string          `json:"args"`
 	Env     map[string]any    `json:"env"`
 	URL     string            `json:"url"`
@@ -277,6 +291,54 @@ func fromRegistryList(list []rawRegistryServer) *Snapshot {
 	return snap
 }
 
+func mergeClaudeProjectServers(snap *Snapshot, projRaw json.RawMessage) {
+	var projects map[string]map[string]json.RawMessage
+	if err := json.Unmarshal(projRaw, &projects); err != nil {
+		return
+	}
+	keys := make([]string, 0, len(projects))
+	for k := range projects {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, p := range keys {
+		raw, ok := projects[p]["mcpServers"]
+		if !ok {
+			continue
+		}
+		sub, err := fromLocalMap(raw)
+		if err != nil {
+			continue
+		}
+		for name, entry := range sub.Servers {
+			if _, exists := snap.Servers[name]; !exists {
+				snap.Servers[name] = entry
+			} else {
+				entry.Name = p + ":" + name
+				snap.Servers[entry.Name] = entry
+			}
+		}
+	}
+}
+
+func parseCommandField(raw json.RawMessage, extraArgs []string) (string, []string) {
+	if len(raw) == 0 {
+		return "", append([]string(nil), extraArgs...)
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return strings.TrimSpace(s), append([]string(nil), extraArgs...)
+	}
+	var arr []string
+	if err := json.Unmarshal(raw, &arr); err == nil && len(arr) > 0 {
+		combined := make([]string, 0, len(arr)-1+len(extraArgs))
+		combined = append(combined, arr[1:]...)
+		combined = append(combined, extraArgs...)
+		return strings.TrimSpace(arr[0]), combined
+	}
+	return "", append([]string(nil), extraArgs...)
+}
+
 func fromLocalMap(raw json.RawMessage) (*Snapshot, error) {
 	var m map[string]rawLocalServer
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -297,10 +359,11 @@ func fromLocalMap(raw json.RawMessage) (*Snapshot, error) {
 			headerKeys = append(headerKeys, k)
 		}
 		sort.Strings(headerKeys)
+		cmd, args := parseCommandField(ls.Command, ls.Args)
 		snap.Servers[name] = ServerEntry{
 			Name:       name,
-			Command:    strings.TrimSpace(ls.Command),
-			Args:       append([]string(nil), ls.Args...),
+			Command:    cmd,
+			Args:       args,
 			EnvKeys:    envKeys,
 			URL:        strings.TrimSpace(ls.URL),
 			HeaderKeys: headerKeys,

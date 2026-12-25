@@ -91,4 +91,32 @@ func TestAuditSingleSnapshotModes(t *testing.T) {
 	if !hasLocalHdrDrift {
 		t.Fatalf("expected MCP-DIFF-010 on added local HeaderKeys, got %+v", drep.Findings)
 	}
+
+	// 5. OpenCode array commands, npx -p/--package=, uvx --from/--from=, commit-SHA pins, Claude Code projects map.
+	modern, err := snapshot.ParseBytes([]byte(`{
+		"mcp": {
+			"oc-unpinned-p": {"command": ["npx", "-p", "@acme/mcp@rc", "serve"]},
+			"oc-pinned-p": {"command": ["npx", "--package=@acme/mcp@1.2.3", "serve"]},
+			"uvx-bad": {"command": "uvx", "args": ["--from", "git+https://github.com/org/repo", "srv"]},
+			"uvx-good": {"command": "uvx", "args": ["--from=git+https://github.com/org/repo@0123456789abcdef", "srv"]}
+		}
+	}`))
+	if err != nil {
+		t.Fatalf("ParseBytes modern: %v", err)
+	}
+	mrep := Audit(modern)
+	mHits := map[string]bool{}
+	for _, f := range mrep.Findings {
+		if f.RuleID == "MCP-AUDIT-004" {
+			mHits[f.Target] = true
+		}
+	}
+	if !mHits["oc-unpinned-p"] || mHits["oc-pinned-p"] || !mHits["uvx-bad"] || mHits["uvx-good"] {
+		t.Fatalf("unexpected modern runner audit results: %+v (all=%+v)", mHits, mrep.Findings)
+	}
+
+	ccProj, err := snapshot.ParseBytes([]byte(`{"projects":{"/app":{"mcpServers":{"p1":{"command":"npx","args":["@acme/p1"]}}}}}`))
+	if err != nil || len(ccProj.Servers) != 1 || ccProj.Servers["p1"].Command != "npx" {
+		t.Fatalf("expected Claude Code projects.<path>.mcpServers parsed, got %+v err=%v", ccProj, err)
+	}
 }

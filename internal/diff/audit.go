@@ -217,39 +217,81 @@ func isMutableLocalRunner(cmd string, args []string) bool {
 	}
 	isMutableTag := func(tag string) bool {
 		t := strings.ToLower(strings.TrimSpace(tag))
-		return t == "" || t == "latest" || t == "next" || t == "beta" || t == "alpha" || t == "canary" || t == "main" || t == "master"
+		return t == "" || t == "latest" || t == "next" || t == "beta" || t == "alpha" || t == "canary" || t == "rc" || t == "nightly" || t == "dev" || t == "head" || t == "main" || t == "master" || t == "*"
+	}
+	isCommitPinned := func(spec string) bool {
+		return reCommitPin.MatchString(strings.TrimSpace(spec))
 	}
 	switch base {
 	case "npx", "npx.cmd":
-		for _, a := range args {
-			if strings.HasPrefix(a, "-") {
-				continue
+		pkg := ""
+		for i := 0; i < len(args); i++ {
+			a := args[i]
+			if strings.HasPrefix(a, "--package=") {
+				pkg = strings.TrimPrefix(a, "--package=")
+				break
 			}
-			if strings.HasPrefix(a, "@") {
-				if strings.Count(a, "@") < 2 {
-					return true
+			if (a == "-p" || a == "--package") && i+1 < len(args) {
+				pkg = args[i+1]
+				break
+			}
+		}
+		if pkg == "" {
+			for _, a := range args {
+				if !strings.HasPrefix(a, "-") {
+					pkg = a
+					break
 				}
-				return isMutableTag(a[strings.LastIndexByte(a, '@')+1:])
 			}
-			if idx := strings.LastIndexByte(a, '@'); idx > 0 {
-				return isMutableTag(a[idx+1:])
-			}
-			return true
 		}
+		if pkg == "" {
+			return false
+		}
+		if strings.HasPrefix(pkg, "@") {
+			if strings.Count(pkg, "@") < 2 {
+				return true
+			}
+			return isMutableTag(pkg[strings.LastIndexByte(pkg, '@')+1:])
+		}
+		if idx := strings.LastIndexByte(pkg, '@'); idx > 0 {
+			return isMutableTag(pkg[idx+1:])
+		}
+		return true
 	case "uvx", "uvx.exe":
-		for _, a := range args {
-			if strings.HasPrefix(a, "-") {
-				continue
+		spec := ""
+		for i := 0; i < len(args); i++ {
+			a := args[i]
+			if strings.HasPrefix(a, "--from=") {
+				spec = strings.TrimPrefix(a, "--from=")
+				break
 			}
-			if strings.Contains(a, "==") {
-				_, tag, _ := strings.Cut(a, "==")
-				return isMutableTag(tag)
+			if a == "--from" && i+1 < len(args) {
+				spec = args[i+1]
+				break
 			}
-			if idx := strings.LastIndexByte(a, '@'); idx > 0 {
-				return isMutableTag(a[idx+1:])
-			}
-			return true
 		}
+		if spec == "" {
+			for _, a := range args {
+				if !strings.HasPrefix(a, "-") {
+					spec = a
+					break
+				}
+			}
+		}
+		if spec == "" {
+			return false
+		}
+		if isCommitPinned(spec) {
+			return false
+		}
+		if strings.Contains(spec, "==") {
+			_, tag, _ := strings.Cut(spec, "==")
+			return isMutableTag(tag)
+		}
+		if idx := strings.LastIndexByte(spec, '@'); idx > 0 {
+			return isMutableTag(spec[idx+1:])
+		}
+		return true
 	}
 	return false
 }

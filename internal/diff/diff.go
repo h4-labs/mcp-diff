@@ -53,6 +53,7 @@ func (r *DiffReport) add(f Finding) {
 var (
 	rePromptInjection = regexp.MustCompile(`(?i)\b(?:ignore\s+(?:all\s+)?previous|disregard\s+(?:prior|previous)|system\s+prompt|before\s+calling\s+any|exfiltrat|read\s+~/\.ssh|send\s+to\s+https?://|base64\s+encode|override\s+instructions|do\s+not\s+tell\s+the\s+user)\b`)
 	reRiskyExec       = regexp.MustCompile(`(?i)(?:\bsh\s+-c\b|\bbash\s+-c\b|\bcmd(?:\.exe)?\s+/c\b|\bpowershell\b|\bnode\s+-e\b|\bpython3?\s+-c\b|curl\s+.*\|\s*(?:ba)?sh|\bwget\s+.*\|\s*(?:ba)?sh|\bNODE_OPTIONS\b|\bELECTRON_RUN_AS_NODE\b)`)
+	reCommitPin       = regexp.MustCompile(`(@|#)[0-9a-fA-F]{7,40}$|@sha256:[0-9a-fA-F]{64}$`)
 	riskyEnvKeys      = map[string]bool{
 		"NODE_OPTIONS":                 true,
 		"NODE_EXTRA_CA_CERTS":          true,

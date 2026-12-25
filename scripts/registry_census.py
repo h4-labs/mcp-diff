@@ -12,6 +12,7 @@ import argparse
 import collections
 import csv
 import datetime as dt
+import http.client
 import json
 import os
 import re
@@ -80,7 +81,7 @@ def fetch_page(cursor: str | None, limit: int, timeout: int) -> dict:
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, http.client.IncompleteRead, json.JSONDecodeError, OSError) as exc:
             status = getattr(exc, "code", None)
             if status in (429, 500, 502, 503, 504) or status is None:
                 if attempt == 4:

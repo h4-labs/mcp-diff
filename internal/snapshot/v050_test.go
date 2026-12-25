@@ -18,7 +18,7 @@ func TestIsSecretLikeNameSkipsMetadataSuffixes(t *testing.T) {
 		"x-auth-header",
 	}
 	for _, k := range skip {
-		if isSecretLikeName(k) {
+		if IsSecretLikeName(k) {
 			t.Errorf("expected metadata field %q NOT to be flagged as secret-like", k)
 		}
 	}
@@ -34,7 +34,7 @@ func TestIsSecretLikeNameSkipsMetadataSuffixes(t *testing.T) {
 		"X-Auth",
 	}
 	for _, k := range want {
-		if !isSecretLikeName(k) {
+		if !IsSecretLikeName(k) {
 			t.Errorf("expected credential field %q to be flagged as secret-like", k)
 		}
 	}

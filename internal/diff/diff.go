@@ -209,6 +209,18 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 				})
 			}
 		}
+		if addedLocalHdrs := newlyAdded(prev.HeaderKeys, cur.HeaderKeys); len(addedLocalHdrs) > 0 {
+			rep.add(Finding{
+				RuleID:   "MCP-DIFF-010",
+				CWE:      "CWE-522",
+				Severity: "MEDIUM",
+				Target:   name,
+				Title:    "Local MCP HTTP Header Requirement Added",
+				Detail:   fmt.Sprintf("local server added header key(s): %s", strings.Join(addedLocalHdrs, ", ")),
+				Before:   strings.Join(prev.HeaderKeys, ", "),
+				After:    strings.Join(cur.HeaderKeys, ", "),
+			})
+		}
 		// 2. Package digest downgrade & new secret-less env vars
 		prevPkgs := packageMap(prev.Packages)
 		for _, p := range cur.Packages {

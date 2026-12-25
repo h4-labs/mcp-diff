@@ -66,4 +66,29 @@ func TestAuditSingleSnapshotModes(t *testing.T) {
 	if trep.CriticalCount != 1 || trep.Findings[0].RuleID != "MCP-AUDIT-007" {
 		t.Fatalf("expected CRITICAL MCP-AUDIT-007, got %+v", trep.Findings)
 	}
+
+	// 4. Local HTTP config query-param secret + HeaderKeys drift
+	localQ, _ := snapshot.ParseBytes([]byte(`{"mcpServers":{"q":{"url":"https://api.example.com/mcp?api_key=redacted","headers":{"X-Custom":"1"}}}}`))
+	qrep := Audit(localQ)
+	hasQueryAudit := false
+	for _, f := range qrep.Findings {
+		if f.RuleID == "MCP-AUDIT-003" && f.Target == "q" {
+			hasQueryAudit = true
+		}
+	}
+	if !hasQueryAudit {
+		t.Fatalf("expected MCP-AUDIT-003 on local URL query param, got %+v", qrep.Findings)
+	}
+
+	localQ2, _ := snapshot.ParseBytes([]byte(`{"mcpServers":{"q":{"url":"https://api.example.com/mcp?api_key=redacted","headers":{"X-Custom":"1","Authorization":"Bearer x"}}}}`))
+	drep := Compare(localQ, localQ2)
+	hasLocalHdrDrift := false
+	for _, f := range drep.Findings {
+		if f.RuleID == "MCP-DIFF-010" && f.Target == "q" {
+			hasLocalHdrDrift = true
+		}
+	}
+	if !hasLocalHdrDrift {
+		t.Fatalf("expected MCP-DIFF-010 on added local HeaderKeys, got %+v", drep.Findings)
+	}
 }

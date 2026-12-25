@@ -32,10 +32,32 @@ func TestMarkdownAndSARIF(t *testing.T) {
 		t.Fatalf("expected clean markdown message")
 	}
 
-	b.Source = "clean.json"
+	b.Source = `dir\clean.json`
 	aud := diff.Audit(b)
 	audMD := FormatMarkdown(aud)
-	if !strings.Contains(audMD, "**Target:** `clean.json`") || strings.Contains(audMD, "→") || !strings.Contains(audMD, "No security issues found") {
+	if !strings.Contains(audMD, "**Target:** `dir\\clean.json`") || strings.Contains(audMD, "→") || !strings.Contains(audMD, "No security issues found") {
 		t.Fatalf("unexpected audit markdown:\n%s", audMD)
+	}
+
+	// Verify SARIF includes partialFingerprints and forward-slash URI normalization.
+	a.Source = `dir\after.json`
+	drep := diff.Compare(b, a)
+	dsarif, err := ToSARIF(drep, "0.4.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sdoc map[string]any
+	if err := json.Unmarshal(dsarif, &sdoc); err != nil {
+		t.Fatal(err)
+	}
+	runs := sdoc["runs"].([]any)
+	results := runs[0].(map[string]any)["results"].([]any)
+	r0 := results[0].(map[string]any)
+	if _, ok := r0["partialFingerprints"].(map[string]any)["primaryLocationLineHash"]; !ok {
+		t.Fatalf("missing partialFingerprints: %s", string(dsarif))
+	}
+	locURI := r0["locations"].([]any)[0].(map[string]any)["physicalLocation"].(map[string]any)["artifactLocation"].(map[string]any)["uri"].(string)
+	if strings.Contains(locURI, `\`) {
+		t.Fatalf("expected slash-normalized SARIF URI, got %q", locURI)
 	}
 }

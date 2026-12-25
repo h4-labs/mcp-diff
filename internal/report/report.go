@@ -1,6 +1,8 @@
 package report
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -54,6 +56,7 @@ func ToSARIF(rep *diff.DiffReport, version string) ([]byte, error) {
 	if artifact == "" {
 		artifact = "mcp-snapshot.json"
 	}
+	artifact = strings.ReplaceAll(artifact, `\`, `/`)
 
 	for _, f := range rep.Findings {
 		idx, ok := ruleIdx[f.RuleID]
@@ -73,11 +76,15 @@ func ToSARIF(rep *diff.DiffReport, version string) ([]byte, error) {
 		case "MEDIUM":
 			level = "warning"
 		}
+		fpSum := sha256.Sum256([]byte(f.RuleID + "\x00" + f.Target + "\x00" + f.Detail))
 		results = append(results, map[string]any{
 			"ruleId":    f.RuleID,
 			"ruleIndex": idx,
 			"level":     level,
 			"message":   map[string]any{"text": fmt.Sprintf("[%s] %s: %s", f.Target, f.Title, f.Detail)},
+			"partialFingerprints": map[string]string{
+				"primaryLocationLineHash": hex.EncodeToString(fpSum[:16]),
+			},
 			"locations": []map[string]any{{
 				"physicalLocation": map[string]any{
 					"artifactLocation": map[string]any{"uri": artifact},

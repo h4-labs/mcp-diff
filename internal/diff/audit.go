@@ -32,7 +32,7 @@ func Audit(snap *snapshot.Snapshot) *DiffReport {
 			})
 		}
 		for _, r := range srv.Remotes {
-			auditRemoteURL(rep, name, r.URL, r.Type)
+			auditRemoteURL(rep, name, r.URL, r.Type, false)
 			if len(r.InsecureHeaders) > 0 {
 				rep.add(Finding{
 					RuleID:   "MCP-AUDIT-003",
@@ -57,7 +57,7 @@ func Audit(snap *snapshot.Snapshot) *DiffReport {
 			}
 		}
 		if srv.URL != "" {
-			auditRemoteURL(rep, name, srv.URL, "")
+			auditRemoteURL(rep, name, srv.URL, "", true)
 		}
 		for _, p := range srv.Packages {
 			if p.RegistryType == "oci" && !p.PinnedDigest {
@@ -147,7 +147,7 @@ func Audit(snap *snapshot.Snapshot) *DiffReport {
 	return rep
 }
 
-func auditRemoteURL(rep *DiffReport, target, rawURL, transport string) {
+func auditRemoteURL(rep *DiffReport, target, rawURL, transport string, checkQuery bool) {
 	if strings.EqualFold(transport, "sse") {
 		rep.add(Finding{
 			RuleID:   "MCP-AUDIT-005",
@@ -187,6 +187,26 @@ func auditRemoteURL(rep *DiffReport, target, rawURL, transport string) {
 			Detail:   "URL embeds credentials before hostname",
 			After:    u.Scheme + "://[REDACTED]@" + u.Host + u.Path,
 		})
+	}
+	if checkQuery && u.RawQuery != "" {
+		var secretKeys []string
+		for k := range u.Query() {
+			if snapshot.IsSecretLikeName(k) {
+				secretKeys = append(secretKeys, k)
+			}
+		}
+		if len(secretKeys) > 0 {
+			sort.Strings(secretKeys)
+			rep.add(Finding{
+				RuleID:   "MCP-AUDIT-003",
+				CWE:      "CWE-522",
+				Severity: "HIGH",
+				Target:   target,
+				Title:    "Remote URL Query Contains Credential-Like Parameter",
+				Detail:   "query params: " + strings.Join(secretKeys, ", "),
+				After:    u.Scheme + "://" + u.Host + u.Path,
+			})
+		}
 	}
 }
 

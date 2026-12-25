@@ -39,7 +39,7 @@ Comparing our earlier [25,000-server slice](registry-census-2026-12.md) against 
 ## Key Findings Across All `103,983` Servers
 
 ### 1. Package Supply Chain Pinning Is Near Zero
-- Published package references (`37,101` total across `34,605` servers): `npm` (`23,893`), `pypi` (`7,102`), `mcpb` (`3,654`), `oci` (`2,990`), `cargo` (`234`), `nuget` (`228`).
+- Published package references (`38,101` total across `34,605` servers): `npm` (`23,893`), `pypi` (`7,102`), `mcpb` (`3,654`), `oci` (`2,990`), `cargo` (`234`), `nuget` (`228`).
 - Only **`29 / 2,990` OCI references (`0.97%`)** carry an immutable `@sha256:` digest pin (`2,937` servers reference unpinned OCI tags).
 - `npm` (`23,603` unpinned servers) and `pypi` (`7,076` unpinned servers) carry **`0`** `@sha256:` pins in registry metadata.
 

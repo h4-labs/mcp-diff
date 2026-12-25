@@ -205,6 +205,7 @@ def run_census(
         srv_hdr_cnt = 0
         srv_qry_cnt = 0
         srv_transports = set()
+        srv_hosts = set()
         for r in remotes:
             if not isinstance(r, dict):
                 continue
@@ -220,6 +221,7 @@ def run_census(
                     host = (pu.hostname or "").lower()
                     if host:
                         remote_hosts[host] += 1
+                        srv_hosts.add(host)
                     if pu.scheme.lower() == "http" and host not in ("localhost", "127.0.0.1", "::1"):
                         has_http = True
                     if pu.username or pu.password:
@@ -315,6 +317,7 @@ def run_census(
                     "has_repo": 1 if repo_url else 0,
                     "repo_host": repo_host_label,
                     "remote_count": len(remotes),
+                    "remote_hosts": "|".join(sorted(srv_hosts)),
                     "transports": "|".join(sorted(srv_transports)),
                     "has_legacy_sse": 1 if has_sse else 0,
                     "has_plaintext_http": 1 if has_http else 0,
@@ -336,6 +339,7 @@ def run_census(
             "has_repo",
             "repo_host",
             "remote_count",
+            "remote_hosts",
             "transports",
             "has_legacy_sse",
             "has_plaintext_http",

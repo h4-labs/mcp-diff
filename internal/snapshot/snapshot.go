@@ -188,7 +188,9 @@ type rawTool struct {
 	InputSchema json.RawMessage `json:"inputSchema"`
 }
 
-func isSecretLikeName(name string) bool {
+// IsSecretLikeName reports whether a header, query parameter, or env var key
+// looks credential-bearing after filtering common metadata suffixes.
+func IsSecretLikeName(name string) bool {
 	l := strings.ToLower(strings.TrimSpace(name))
 	for _, suf := range []string{"_expires", "_expiry", "_header", "_hint", "_label", "_ttl", "_enabled", "_format", "_version", "-expires", "-expiry", "-header"} {
 		if strings.HasSuffix(l, suf) {
@@ -226,7 +228,7 @@ func fromRegistryList(list []rawRegistryServer) *Snapshot {
 				if h.Name != "" {
 					re.HeaderNames = append(re.HeaderNames, h.Name)
 				}
-				if isSecretLikeName(h.Name) && !h.IsSecret {
+				if IsSecretLikeName(h.Name) && !h.IsSecret {
 					re.InsecureHeaders = append(re.InsecureHeaders, h.Name)
 				}
 			}
@@ -235,7 +237,7 @@ func fromRegistryList(list []rawRegistryServer) *Snapshot {
 			if idx := strings.Index(re.URL, "?"); idx >= 0 {
 				for _, kv := range strings.Split(re.URL[idx+1:], "&") {
 					k, _, _ := strings.Cut(kv, "=")
-					if k != "" && isSecretLikeName(k) {
+					if k != "" && IsSecretLikeName(k) {
 						re.InsecureQuery = append(re.InsecureQuery, k)
 					}
 				}
@@ -254,7 +256,7 @@ func fromRegistryList(list []rawRegistryServer) *Snapshot {
 				PinnedDigest: strings.Contains(p.Identifier, "@sha256:") || strings.Contains(p.Version, "sha256:"),
 			}
 			for _, ev := range p.EnvironmentVariables {
-				if isSecretLikeName(ev.Name) && !ev.IsSecret {
+				if IsSecretLikeName(ev.Name) && !ev.IsSecret {
 					pe.InsecureEnv = append(pe.InsecureEnv, ev.Name)
 				}
 			}

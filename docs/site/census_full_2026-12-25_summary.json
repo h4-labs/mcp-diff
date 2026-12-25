@@ -1,0 +1,234 @@
+{
+  "startedAt": "2026-12-25T00:11:17Z",
+  "finishedAt": "2026-12-25T00:29:38Z",
+  "registryURL": "https://registry.modelcontextprotocol.io/v0.1/servers",
+  "pagesFetched": 1052,
+  "stoppedReason": "exhausted",
+  "rawManifestRows": 105145,
+  "uniqueLatestServers": 105145,
+  "serversWithRemote": 76169,
+  "serversWithPackages": 34834,
+  "serversMissingRepoURL": 42614,
+  "repoHosts": {
+    "github.com": 62416,
+    "gitlab.com": 115
+  },
+  "remoteTransports": {
+    "streamable-http": 77449,
+    "sse": 1189
+  },
+  "uniqueRemoteHosts": 58652,
+  "totalRemoteEndpointRefs": 78638,
+  "top3HostsSharePct": 9.18,
+  "top10HostsSharePct": 14.15,
+  "top10RemoteHosts": [
+    {
+      "host": "mcp.apify.com",
+      "count": 2594
+    },
+    {
+      "host": "agent-observatory-sensor.nolimit-observatory.workers.dev",
+      "count": 2365
+    },
+    {
+      "host": "gateway.pipeworx.io",
+      "count": 2261
+    },
+    {
+      "host": "api.mcp.ai",
+      "count": 1132
+    },
+    {
+      "host": "cotlet.dev",
+      "count": 984
+    },
+    {
+      "host": "apick.app",
+      "count": 632
+    },
+    {
+      "host": "radarbg.com",
+      "count": 436
+    },
+    {
+      "host": "api.m2mcent.com",
+      "count": 277
+    },
+    {
+      "host": "a2awire.com",
+      "count": 236
+    },
+    {
+      "host": "server.smithery.ai",
+      "count": 214
+    }
+  ],
+  "packageRegistries": {
+    "npm": 24014,
+    "pypi": 7157,
+    "mcpb": 3720,
+    "oci": 3014,
+    "cargo": 234,
+    "nuget": 229
+  },
+  "packagePinnedSha256": {
+    "oci": 31
+  },
+  "hygieneFindings": {
+    "missingRepoURL": 42614,
+    "unflaggedSecretHeaderServers": 355,
+    "unflaggedSecretEnvServers": 554,
+    "unflaggedSecretQueryServers": 17,
+    "legacySSEServers": 1157,
+    "plaintextHTTPRemoteServers": 0,
+    "userinfoInRemoteURLServers": 0,
+    "unpinnedOCIServers": 2959,
+    "unpinnedNpmServers": 23715,
+    "unpinnedPyPIServers": 7131
+  },
+  "topUnflaggedHeaderNames": [
+    {
+      "name": "authorization",
+      "count": 319
+    },
+    {
+      "name": "x-api-key",
+      "count": 27
+    },
+    {
+      "name": "cloudinary-api-key",
+      "count": 5
+    },
+    {
+      "name": "apikey",
+      "count": 2
+    },
+    {
+      "name": "x-token-oracle-subject",
+      "count": 1
+    },
+    {
+      "name": "personal-access-token",
+      "count": 1
+    },
+    {
+      "name": "x-itchinsync-credit-token",
+      "count": 1
+    },
+    {
+      "name": "x-api-key-511",
+      "count": 1
+    },
+    {
+      "name": "x-aldine-token",
+      "count": 1
+    },
+    {
+      "name": "x-ref-api-key",
+      "count": 1
+    }
+  ],
+  "topUnflaggedEnvNames": [
+    {
+      "name": "google_application_credentials",
+      "count": 55
+    },
+    {
+      "name": "cloudinary_api_key",
+      "count": 10
+    },
+    {
+      "name": "miro_access_token",
+      "count": 6
+    },
+    {
+      "name": "gemini_api_key",
+      "count": 4
+    },
+    {
+      "name": "teams_token_file",
+      "count": 4
+    },
+    {
+      "name": "docspace_oauth_auth_token_algorithm",
+      "count": 4
+    },
+    {
+      "name": "docspace_oauth_state_token_algorithm",
+      "count": 4
+    },
+    {
+      "name": "docspace_server_rate_limits_oauth_token_capacity",
+      "count": 4
+    },
+    {
+      "name": "docspace_server_rate_limits_oauth_token_window",
+      "count": 4
+    },
+    {
+      "name": "proxmox_token_name",
+      "count": 4
+    }
+  ],
+  "topUnflaggedQueryNames": [
+    {
+      "name": "api_key",
+      "count": 7
+    },
+    {
+      "name": "token",
+      "count": 7
+    },
+    {
+      "name": "apikey",
+      "count": 3
+    },
+    {
+      "name": "allow_secrets",
+      "count": 1
+    }
+  ],
+  "filteredMetadataSuffixCount": 25,
+  "filteredMetadataSuffixNames": [
+    {
+      "name": "docspace_oauth_auth_token_ttl",
+      "count": 4
+    },
+    {
+      "name": "docspace_oauth_state_token_ttl",
+      "count": 4
+    },
+    {
+      "name": "docspace_request_authorization_header",
+      "count": 4
+    },
+    {
+      "name": "garmin_api_key_expires",
+      "count": 2
+    },
+    {
+      "name": "hostkey_token_ttl",
+      "count": 2
+    },
+    {
+      "name": "fl_api_key_header",
+      "count": 1
+    },
+    {
+      "name": "octri_api_key_header",
+      "count": 1
+    },
+    {
+      "name": "mcp_authprobe_bearer_header",
+      "count": 1
+    },
+    {
+      "name": "d2l_token_ttl",
+      "count": 1
+    },
+    {
+      "name": "amazon_credential_version",
+      "count": 1
+    }
+  ]
+}

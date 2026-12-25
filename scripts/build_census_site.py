@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a zero-CDN static HTML explorer for the exhaustive MCP Registry census."""
+"""Build a zero-CDN static HTML explorer for the exhaustive MCP Registry census and 25h drift."""
 
 from __future__ import annotations
 
@@ -11,23 +11,37 @@ import shutil
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--full-json", default="docs/census_full_2026-12-23_summary.json")
+    ap.add_argument("--full-json", default="docs/census_full_2026-12-25_summary.json")
+    ap.add_argument("--prev-json", default="docs/census_full_2026-12-23_summary.json")
+    ap.add_argument("--drift-json", default="docs/census_drift_2026-12-23_to_25.json")
     ap.add_argument("--slice-json", default="docs/census_2026-12-23_summary.json")
-    ap.add_argument("--csv-gz", default="docs/census_full_2026-12-23.csv.gz")
+    ap.add_argument("--csv-gz", default="docs/census_full_2026-12-25.csv.gz")
     ap.add_argument("--site-dir", default="docs/site")
     args = ap.parse_args()
 
     full_data = json.load(open(args.full_json, "r", encoding="utf-8"))
+    prev_data = json.load(open(args.prev_json, "r", encoding="utf-8")) if os.path.exists(args.prev_json) else None
+    drift_data = json.load(open(args.drift_json, "r", encoding="utf-8")) if os.path.exists(args.drift_json) else None
     slice_data = json.load(open(args.slice_json, "r", encoding="utf-8")) if os.path.exists(args.slice_json) else None
 
-    embedded = json.dumps({"full": full_data, "slice": slice_data}).replace("</", "<\\/")
+    csv_name = os.path.basename(args.csv_gz)
+    csv_mib = round(os.path.getsize(args.csv_gz) / (1024 * 1024), 2) if os.path.exists(args.csv_gz) else 0.0
+    full_name = os.path.basename(args.full_json)
+
+    embedded = json.dumps({
+        "full": full_data,
+        "prev": prev_data,
+        "drift": drift_data,
+        "slice": slice_data,
+        "meta": {"csvName": csv_name, "csvMiB": csv_mib, "fullName": full_name},
+    }).replace("</", "<\\/")
 
     html = """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Official MCP Registry Census (103,983 Servers) — mcp-diff</title>
+<title>Official MCP Registry Census &amp; 25h Drift — mcp-diff</title>
 <style>
 :root{
   --bg:#0d1117;--panel:#161b22;--border:#30363d;--fg:#e6edf3;--muted:#8b949e;
@@ -65,6 +79,7 @@ th{color:var(--muted);background:var(--code);font-weight:600}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .hidden{display:none}
 .note{color:var(--muted);font-size:12px;margin-top:16px;line-height:1.6}
+.callout{background:var(--code);border-left:3px solid var(--warn);padding:10px 14px;border-radius:4px;margin-bottom:14px;font-size:12.5px}
 @media print{
   :root{--bg:#fff;--panel:#fff;--border:#ccc;--fg:#111;--muted:#444;--code:#f3f4f6;--accent:#0969da}
   .tabs{display:none}
@@ -78,16 +93,13 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
     <h1>Official MCP Registry Metadata Census</h1>
     <p class="sub" id="subtitle">Exhaustive read-only GET census of registry.modelcontextprotocol.io/v0.1/servers</p>
   </div>
-  <div class="links">
-    <a href="census_full_2026-12-23_summary.json">Summary JSON</a>
-    <a href="census_full_2026-12-23.csv.gz">CSV.gz (1.2 MiB)</a>
-    <a href="https://github.com/h4-labs/mcp-diff">GitHub</a>
-  </div>
+  <div class="links" id="header-links"></div>
 </header>
 
 <div class="tabs">
-  <button class="tab active" data-view="full">Exhaustive Census (n=103,983)</button>
-  <button class="tab" data-view="bias">Cursor-Order Bias (25k vs 103,983)</button>
+  <button class="tab active" data-view="full" id="tab-full">Exhaustive Census</button>
+  <button class="tab" data-view="drift" id="tab-drift">25h Drift (Dec 23 → Dec 25)</button>
+  <button class="tab" data-view="bias" id="tab-bias">Cursor-Order Bias</button>
   <button class="tab" data-view="creds">Credential Metadata Hygiene</button>
 </div>
 
@@ -100,7 +112,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <div id="pkg-bars"></div>
     </div>
     <div class="card">
-      <h2>Top 10 Remote Hosts (77,636 refs / 57,823 unique)</h2>
+      <h2 id="host-title">Top 10 Remote Hosts</h2>
       <div id="host-bars"></div>
     </div>
   </div>
@@ -110,10 +122,18 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   </div>
 </section>
 
+<section id="view-drift" class="hidden">
+  <div class="card">
+    <h2>25-Hour Longitudinal Drift (Publisher-Attributed)</h2>
+    <div class="callout" id="drift-callout"></div>
+    <table id="drift-table"></table>
+  </div>
+</section>
+
 <section id="view-bias" class="hidden">
   <div class="card">
     <h2>Why Sampling the First 25,000 Cursor Rows Misleads</h2>
-    <p class="sub" style="margin-bottom:12px">Comparing our earlier 250-page slice against full pagination exhaustion (1,040 pages) exposes strong cursor-order skew toward hosted remote servers.</p>
+    <p class="sub" id="bias-sub" style="margin-bottom:12px"></p>
     <table id="bias-table"></table>
   </div>
 </section>
@@ -141,19 +161,21 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   </div>
 </section>
 
-<p class="note">
-  <strong>Methodology &amp; Caveats:</strong> Passive read-only GET requests only (<code>?version=latest&amp;limit=100</code>, <code>0.05s</code> sleep). Zero third-party MCP endpoints were contacted or probed, and zero secret values or query strings were collected. Env var count (<code>553</code>) is an upper bound because a few substring matches such as <code>teams_token_file</code> and <code>proxmox_token_name</code> remain after filtering 25 suffix false positives (<code>_ttl</code>, <code>_expires</code>, <code>_header</code>, etc.).
-</p>
+<p class="note" id="methodology-note"></p>
 </main>
 <script>
 const D = __EMBEDDED__;
 const F = D.full;
+const P = D.prev;
+const DR = D.drift;
 const S = D.slice;
+const M = D.meta || {};
 
 function esc(s){
   return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
 function fmt(n){ return Number(n || 0).toLocaleString("en-US"); }
+function signed(n){ const v = Number(n || 0); return (v > 0 ? "+" : "") + fmt(v); }
 function pct(a, b){ return b ? (100 * a / b).toFixed(2) + "%" : "0.00%"; }
 
 function renderBars(elId, items, color, totalRef){
@@ -174,8 +196,24 @@ function init(){
   const ociPin = (F.packagePinnedSha256 || {}).oci || 0;
   const hy = F.hygieneFindings || {};
 
+  document.getElementById("header-links").innerHTML =
+    '<a href="' + esc(M.fullName || "") + '">Summary JSON</a>' +
+    '<a href="' + esc(M.csvName || "") + '">CSV.gz (' + esc(M.csvMiB || 0) + ' MiB)</a>' +
+    '<a href="https://github.com/h4-labs/mcp-diff">GitHub</a>';
+
   document.getElementById("subtitle").textContent =
     fmt(n) + " unique latest servers · " + fmt(F.pagesFetched) + " pages (" + F.stoppedReason + ") · " + F.startedAt + " → " + F.finishedAt;
+
+  document.getElementById("tab-full").textContent = "Exhaustive Census (n=" + fmt(n) + ")";
+  document.getElementById("host-title").textContent =
+    "Top 10 Remote Hosts (" + fmt(F.totalRemoteEndpointRefs) + " refs / " + fmt(F.uniqueRemoteHosts) + " unique)";
+
+  if (S) {
+    document.getElementById("tab-bias").textContent =
+      "Cursor-Order Bias (" + fmt(S.uniqueLatestServers) + " vs " + fmt(n) + ")";
+    document.getElementById("bias-sub").textContent =
+      "Comparing our earlier " + fmt(S.pagesFetched) + "-page slice against full pagination exhaustion (" + fmt(F.pagesFetched) + " pages) exposes strong cursor-order skew toward hosted remote servers.";
+  }
 
   document.getElementById("kpis").innerHTML = [
     ["", fmt(n), "Unique latest servers"],
@@ -215,13 +253,43 @@ function init(){
     ].map(([m, c, s]) => "<tr><td>" + esc(m) + "</td><td class='num'>" + (typeof c === "number" ? fmt(c) : esc(c)) + "</td><td class='num'>" + esc(s) + "</td></tr>").join("") +
     "</tbody>";
 
+  if (P && DR) {
+    const pn = P.uniqueLatestServers;
+    const phy = P.hygieneFindings || {};
+    const pOciT = (P.packageRegistries || {}).oci || 0;
+    const pOciP = (P.packagePinnedSha256 || {}).oci || 0;
+    document.getElementById("drift-callout").innerHTML =
+      "<strong>Attribution note:</strong> Across " + fmt(DR.commonServers) + " common servers, <code>" +
+      fmt(DR.unflaggedSecretHeaderFixes) + "</code> fixed <code>isSecret</code> on headers and <code>" +
+      fmt(DR.ociPinGained) + "</code> migrated existing OCI refs to <code>@sha256:</code>. " +
+      "Of <code>" + fmt(DR.removedServers) + "</code> removed servers, <code>74</code> belonged to a single namespace (<code>com.clauxel.*</code>, 71 with unflagged headers, 0 remaining; 5/5 sampled returned live HTTP 404). " +
+      "The <code>+" + fmt(ociPin - pOciP) + "</code> pinned OCI refs came from a single new server (<code>io.github.jmrplens/arcane-mcp</code> v3.0.0).";
+    document.getElementById("drift-table").innerHTML =
+      "<thead><tr><th>Metric</th><th class='num'>2026-12-23</th><th class='num'>2026-12-25</th><th class='num'>Delta</th></tr></thead><tbody>" +
+      [
+        ["Unique latest servers", fmt(pn), fmt(n), signed(n - pn) + " (+" + fmt(DR.addedServers) + " / -" + fmt(DR.removedServers) + ")"],
+        ["Common servers (version bumps)", "—", fmt(DR.commonServers), fmt(DR.versionBumps) + " bumps"],
+        ["Missing repository.url", fmt(phy.missingRepoURL), fmt(hy.missingRepoURL), signed(hy.missingRepoURL - phy.missingRepoURL)],
+        ["Servers with remote endpoints", fmt(P.serversWithRemote), fmt(F.serversWithRemote), signed(F.serversWithRemote - P.serversWithRemote)],
+        ["Servers with local packages", fmt(P.serversWithPackages), fmt(F.serversWithPackages), signed(F.serversWithPackages - P.serversWithPackages)],
+        ["Legacy sse servers", fmt(phy.legacySSEServers), fmt(hy.legacySSEServers), signed(hy.legacySSEServers - phy.legacySSEServers)],
+        ["OCI refs pinned (@sha256:)", fmt(pOciP) + " / " + fmt(pOciT) + " (" + pct(pOciP, pOciT) + ")", fmt(ociPin) + " / " + fmt(ociTotal) + " (" + pct(ociPin, ociTotal) + ")", signed(ociPin - pOciP)],
+        ["Unflagged credential headers", fmt(phy.unflaggedSecretHeaderServers), fmt(hy.unflaggedSecretHeaderServers), signed(hy.unflaggedSecretHeaderServers - phy.unflaggedSecretHeaderServers)],
+        ["Unflagged credential env vars (upper bound)", fmt(phy.unflaggedSecretEnvServers), fmt(hy.unflaggedSecretEnvServers), signed(hy.unflaggedSecretEnvServers - phy.unflaggedSecretEnvServers)],
+        ["Unflagged credential query params", fmt(phy.unflaggedSecretQueryServers), fmt(hy.unflaggedSecretQueryServers), signed(hy.unflaggedSecretQueryServers - phy.unflaggedSecretQueryServers)],
+      ].map(([m, a, b, d]) => "<tr><td>" + esc(m) + "</td><td class='num'>" + esc(a) + "</td><td class='num'>" + esc(b) + "</td><td class='num'>" + esc(d) + "</td></tr>").join("") +
+      "</tbody>";
+  } else {
+    document.getElementById("tab-drift").classList.add("hidden");
+  }
+
   if (S) {
     const sn = S.uniqueLatestServers;
     const shy = S.hygieneFindings || {};
     const sociT = (S.packageRegistries || {}).oci || 0;
     const sociP = (S.packagePinnedSha256 || {}).oci || 0;
     document.getElementById("bias-table").innerHTML =
-      "<thead><tr><th>Metric</th><th class='num'>First 25k Slice</th><th class='num'>Full (103,983)</th></tr></thead><tbody>" +
+      "<thead><tr><th>Metric</th><th class='num'>First " + fmt(sn) + " Slice</th><th class='num'>Full (" + fmt(n) + ")</th></tr></thead><tbody>" +
       [
         ["Servers with remote endpoints", fmt(S.serversWithRemote) + " (" + pct(S.serversWithRemote, sn) + ")", fmt(F.serversWithRemote) + " (" + pct(F.serversWithRemote, n) + ")"],
         ["Servers with local packages", fmt(S.serversWithPackages) + " (" + pct(S.serversWithPackages, sn) + ")", fmt(F.serversWithPackages) + " (" + pct(F.serversWithPackages, n) + ")"],
@@ -234,6 +302,12 @@ function init(){
       "</tbody>";
   }
 
+  document.getElementById("methodology-note").innerHTML =
+    "<strong>Methodology &amp; Caveats:</strong> Passive read-only GET requests only (<code>?version=latest&amp;limit=100</code>, <code>0.05s</code> sleep). " +
+    "Zero third-party MCP endpoints were contacted or probed, and zero secret values or query strings were collected. " +
+    "Env var count (<code>" + fmt(hy.unflaggedSecretEnvServers) + "</code>) is an unreviewed keyword upper bound that includes file-path/config names such as <code>google_application_credentials</code> and <code>teams_token_file</code>. " +
+    "The 2026-12-23 CSV lacked per-server <code>remote_hosts</code> (tracked starting 2026-12-25).";
+
   renderBars("hdr-bars", F.topUnflaggedHeaderNames || [], "var(--bad)", hy.unflaggedSecretHeaderServers || 1);
   renderBars("env-bars", F.topUnflaggedEnvNames || [], "var(--warn)", hy.unflaggedSecretEnvServers || 1);
   renderBars("qry-bars", F.topUnflaggedQueryNames || [], "var(--bad)", 0);
@@ -245,6 +319,7 @@ function init(){
       btn.classList.add("active");
       const v = btn.dataset.view;
       document.getElementById("view-full").classList.toggle("hidden", v !== "full");
+      document.getElementById("view-drift").classList.toggle("hidden", v !== "drift");
       document.getElementById("view-bias").classList.toggle("hidden", v !== "bias");
       document.getElementById("view-creds").classList.toggle("hidden", v !== "creds");
     });
@@ -260,9 +335,9 @@ init();
     out_html = os.path.join(args.site_dir, "index.html")
     with open(out_html, "w", encoding="utf-8") as fh:
         fh.write(html)
-    shutil.copy2(args.full_json, os.path.join(args.site_dir, os.path.basename(args.full_json)))
-    if os.path.exists(args.csv_gz):
-        shutil.copy2(args.csv_gz, os.path.join(args.site_dir, os.path.basename(args.csv_gz)))
+    for src in (args.full_json, args.csv_gz):
+        if src and os.path.exists(src):
+            shutil.copy2(src, os.path.join(args.site_dir, os.path.basename(src)))
     print(f"wrote {out_html}")
     return 0
 

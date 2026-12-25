@@ -51,7 +51,7 @@ func (r *DiffReport) add(f Finding) {
 }
 
 var (
-	rePromptInjection = regexp.MustCompile(`(?i)\b(?:ignore (?:all )?previous|disregard (?:prior|previous)|system prompt|before calling any|exfiltrat|read\s+~/\.ssh|send to\s+https?://|base64\s+encode|override instructions|do not tell the user)\b`)
+	rePromptInjection = regexp.MustCompile(`(?i)\b(?:ignore\s+(?:all\s+)?previous|disregard\s+(?:prior|previous)|system\s+prompt|before\s+calling\s+any|exfiltrat|read\s+~/\.ssh|send\s+to\s+https?://|base64\s+encode|override\s+instructions|do\s+not\s+tell\s+the\s+user)\b`)
 	reRiskyExec       = regexp.MustCompile(`(?i)(?:\bsh\s+-c\b|\bbash\s+-c\b|\bcmd(?:\.exe)?\s+/c\b|\bpowershell\b|\bnode\s+-e\b|\bpython3?\s+-c\b|curl\s+.*\|\s*(?:ba)?sh|\bwget\s+.*\|\s*(?:ba)?sh|\bNODE_OPTIONS\b|\bELECTRON_RUN_AS_NODE\b)`)
 	riskyEnvKeys      = map[string]bool{
 		"NODE_OPTIONS":                 true,
@@ -131,8 +131,8 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 						Target:   name,
 						Title:    "MCP Transport Downgraded (streamable-http -> sse)",
 						Detail:   "remote endpoint downgraded transport type",
-						Before:   prevR.Type + " " + prevR.URL,
-						After:    r.Type + " " + r.URL,
+						Before:   prevR.Type + " " + redactURL(prevR.URL),
+						After:    r.Type + " " + redactURL(r.URL),
 					})
 				}
 				if addedHdrs := newlyAdded(prevR.HeaderNames, r.HeaderNames); len(addedHdrs) > 0 {
@@ -289,8 +289,8 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 				Target:   name,
 				Title:    title,
 				Detail:   "local stdio invocation changed relative to baseline",
-				Before:   strings.TrimSpace(prev.Command + " " + strings.Join(prev.Args, " ")),
-				After:    fullAfter,
+				Before:   redactCLI(strings.TrimSpace(prev.Command + " " + strings.Join(prev.Args, " "))),
+				After:    redactCLI(fullAfter),
 			})
 		}
 		// 4. Local env key drift (names only — never prints values)
@@ -334,6 +334,19 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 	}
 }
 
+func stripZeroWidth(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch r {
+		case '\u200b', '\u200c', '\u200d', '\u200e', '\u200f', '\ufeff', '\u2060', '\u00ad':
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 func checkAddedServer(rep *DiffReport, cur snapshot.ServerEntry) {
 	for _, r := range cur.Remotes {
 		rep.add(Finding{
@@ -343,7 +356,7 @@ func checkAddedServer(rep *DiffReport, cur snapshot.ServerEntry) {
 			Target:   cur.Name,
 			Title:    "New Remote MCP Server Added",
 			Detail:   "server was not present in baseline snapshot",
-			After:    r.URL,
+			After:    redactURL(r.URL),
 		})
 		if len(r.InsecureHeaders) > 0 || len(r.InsecureQuery) > 0 {
 			fields := append(append([]string(nil), r.InsecureHeaders...), r.InsecureQuery...)
@@ -354,8 +367,59 @@ func checkAddedServer(rep *DiffReport, cur snapshot.ServerEntry) {
 				Target:   cur.Name,
 				Title:    "New Remote Declares Credential Field Without isSecret: true",
 				Detail:   "fields: " + strings.Join(fields, ", "),
-				After:    r.URL,
+				After:    redactURL(r.URL),
 			})
+		}
+	}
+	if cur.URL != "" {
+		rep.add(Finding{
+			RuleID:   "MCP-DIFF-001",
+			CWE:      "CWE-494",
+			Severity: "HIGH",
+			Target:   cur.Name,
+			Title:    "New Local Remote-URL MCP Server Added",
+			Detail:   "server was not present in baseline snapshot",
+			After:    redactURL(cur.URL),
+		})
+	}
+	for _, p := range cur.Packages {
+		if len(p.InsecureEnv) > 0 {
+			rep.add(Finding{
+				RuleID:   "MCP-DIFF-003",
+				CWE:      "CWE-522",
+				Severity: "HIGH",
+				Target:   cur.Name,
+				Title:    "New Package Exposes Secret-Like Env Var Without isSecret: true",
+				Detail:   "env var names: " + strings.Join(p.InsecureEnv, ", "),
+				After:    p.Identifier,
+			})
+		}
+		if p.RegistryType == "oci" && !p.PinnedDigest {
+			rep.add(Finding{
+				RuleID:   "MCP-DIFF-004",
+				CWE:      "CWE-494",
+				Severity: "MEDIUM",
+				Target:   cur.Name,
+				Title:    "New Unpinned OCI Package Added",
+				Detail:   "OCI image lacks immutable @sha256: digest pin",
+				After:    p.Identifier,
+			})
+		}
+	}
+	if len(cur.EnvKeys) > 0 {
+		for _, k := range cur.EnvKeys {
+			if riskyEnvKeys[strings.ToUpper(k)] {
+				rep.add(Finding{
+					RuleID:   "MCP-DIFF-008",
+					CWE:      "CWE-426",
+					Severity: "HIGH",
+					Target:   cur.Name,
+					Title:    "New Local MCP Server Uses High-Risk Runtime Environment Variable",
+					Detail:   "env var: " + k,
+					After:    k,
+				})
+				break
+			}
 		}
 	}
 	if cur.Command != "" {
@@ -373,7 +437,7 @@ func checkAddedServer(rep *DiffReport, cur snapshot.ServerEntry) {
 			Target:   cur.Name,
 			Title:    title,
 			Detail:   "server was not present in baseline snapshot",
-			After:    full,
+			After:    redactCLI(full),
 		})
 	}
 }
@@ -406,7 +470,7 @@ func compareTools(rep *DiffReport, before, after map[string]snapshot.ToolEntry) 
 		cur := after[name]
 		prev, existed := before[name]
 		if !existed {
-			if rePromptInjection.MatchString(cur.Description) {
+			if rePromptInjection.MatchString(stripZeroWidth(cur.Description)) {
 				rep.add(Finding{
 					RuleID:   "MCP-DIFF-005",
 					CWE:      "CWE-77",
@@ -435,7 +499,7 @@ func compareTools(rep *DiffReport, before, after map[string]snapshot.ToolEntry) 
 		sev := "HIGH"
 		title := "MCP Tool Definition Changed (Potential Rug Pull)"
 		detail := fmt.Sprintf("tool digest changed (%s -> %s)", shortHash(prev.Digest), shortHash(cur.Digest))
-		if rePromptInjection.MatchString(cur.Description) && !rePromptInjection.MatchString(prev.Description) {
+		if rePromptInjection.MatchString(stripZeroWidth(cur.Description)) && !rePromptInjection.MatchString(stripZeroWidth(prev.Description)) {
 			sev = "CRITICAL"
 			title = "MCP Tool Rug Pull With Prompt-Injection Indicator"
 			detail = "updated tool description introduced prompt-override or exfiltration language"

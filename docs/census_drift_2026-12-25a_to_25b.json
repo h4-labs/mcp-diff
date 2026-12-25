@@ -1,0 +1,137 @@
+{
+  "beforeCount": 105145,
+  "afterCount": 105422,
+  "remoteHostsAvailable": true,
+  "addedServers": 284,
+  "removedServers": 7,
+  "commonServers": 105138,
+  "versionBumps": 481,
+  "remoteHostChanges": 14,
+  "remoteHostChangeSamples": [
+    {
+      "name": "ai.luroa/luroa-mcp",
+      "before": "",
+      "after": "luroa.ai"
+    },
+    {
+      "name": "com.chartforgeai/chartforge",
+      "before": "",
+      "after": "chartforgeai.com"
+    },
+    {
+      "name": "com.litmiq/litmiq",
+      "before": "mcp.litmiq.com",
+      "after": "litmiq.com"
+    },
+    {
+      "name": "com.sugaree/cache",
+      "before": "sugaree.com",
+      "after": "api.sugaree.com"
+    },
+    {
+      "name": "io.github.95xp4qk8y5-code/axivault-mcp-toolkit",
+      "before": "x402.0xyyf.com",
+      "after": "switch402.fly.dev|x402.0xyyf.com"
+    },
+    {
+      "name": "io.github.Backspace-me/sportscore-mcp",
+      "before": "",
+      "after": "mcp.sportscore.com"
+    },
+    {
+      "name": "io.github.ImpulseHosting/impulsewatch-mcp",
+      "before": "",
+      "after": "mcp.impulsewatch.io"
+    },
+    {
+      "name": "io.github.binbin7418-dotcom/emailcheck-diagnose",
+      "before": "",
+      "after": "emailcheck-api.pages.dev"
+    },
+    {
+      "name": "io.github.binbin7418-dotcom/page2md-mcp",
+      "before": "",
+      "after": "page2md-api.pages.dev"
+    },
+    {
+      "name": "io.github.cnohall/emptyinbox",
+      "before": "",
+      "after": "emptyinbox.me"
+    },
+    {
+      "name": "io.github.cyanheads/dwd-weather-mcp-server",
+      "before": "",
+      "after": "dwd-weather.caseyjhand.com"
+    },
+    {
+      "name": "io.github.cyanheads/satellite-imagery-mcp-server",
+      "before": "",
+      "after": "satellite-imagery.caseyjhand.com"
+    },
+    {
+      "name": "io.github.goldmarklabs/crispparse",
+      "before": "api.crispparse.com",
+      "after": "crispparse.com"
+    },
+    {
+      "name": "io.github.riv-lc/areacode-mcp",
+      "before": "",
+      "after": "mcp.areacode.fyi"
+    }
+  ],
+  "repoProvenanceAdded": 8,
+  "repoProvenanceRemoved": 1,
+  "legacySSEAdded": 0,
+  "legacySSERemoved": 0,
+  "ociPinGained": 0,
+  "ociPinLost": 0,
+  "ociUnpinnedAdded": 0,
+  "unflaggedSecretHeaderRegressions": 0,
+  "unflaggedSecretHeaderFixes": 0,
+  "unflaggedSecretEnvRegressions": 0,
+  "unflaggedSecretEnvFixes": 0,
+  "unflaggedSecretQueryRegressions": 0,
+  "unflaggedSecretQueryFixes": 0,
+  "topNewServerHosts": [
+    {
+      "host": "mcp.apify.com",
+      "count": 18
+    },
+    {
+      "host": "gateway.pipeworx.io",
+      "count": 13
+    },
+    {
+      "host": "connect.repository.business",
+      "count": 2
+    },
+    {
+      "host": "www.kreydlabs.com",
+      "count": 2
+    },
+    {
+      "host": "api-oiyo.861106.workers.dev",
+      "count": 2
+    },
+    {
+      "host": "api.oiyo.net",
+      "count": 2
+    },
+    {
+      "host": "agent-reach.ai",
+      "count": 1
+    },
+    {
+      "host": "aizona.ai",
+      "count": 1
+    },
+    {
+      "host": "getshorty.ai",
+      "count": 1
+    },
+    {
+      "host": "api.kogix.ai",
+      "count": 1
+    }
+  ]
+}

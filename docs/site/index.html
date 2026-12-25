@@ -95,9 +95,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <h2>Top Remote Hosts Among Added Servers</h2>
       <div id="drift-new-hosts"></div>
     </div>
-    <div class="card">
+    <div class="card" style="min-width:0">
       <h2 id="host-changes-title">Existing Servers Changing Remote Hosts</h2>
-      <table id="host-changes-table"></table>
+      <div style="overflow-x:auto"><table id="host-changes-table" style="table-layout:fixed;width:100%"></table></div>
     </div>
   </div>
 </section>
@@ -310,8 +310,8 @@ function init(){
         "Existing Servers Changing Remote Hosts (" + fmt(DR.remoteHostChanges) + " total)";
       const samples = (DR.remoteHostChangeSamples || []).slice(0, 15);
       document.getElementById("host-changes-table").innerHTML = samples.length
-        ? "<thead><tr><th>Server</th><th>Before</th><th>After</th></tr></thead><tbody>" +
-          samples.map(s => "<tr><td><code>" + esc(s.name) + "</code></td><td>" + esc(s.before || "—") + "</td><td>" + esc(s.after || "—") + "</td></tr>").join("") +
+        ? "<colgroup><col style='width:46%'><col style='width:24%'><col style='width:30%'></colgroup><thead><tr><th>Server</th><th>Before</th><th>After</th></tr></thead><tbody>" +
+          samples.map(s => "<tr><td style='overflow-wrap:anywhere'><code>" + esc(s.name) + "</code></td><td style='overflow-wrap:anywhere'>" + esc(s.before || "—") + "</td><td style='overflow-wrap:anywhere'>" + esc((s.after || "—").replaceAll("|", ", ")) + "</td></tr>").join("") +
           "</tbody>"
         : "<tbody><tr><td class='sub'>Zero existing servers changed remote_hosts in this window.</td></tr></tbody>";
     }

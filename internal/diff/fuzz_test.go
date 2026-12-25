@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"encoding/json"
 	"testing"
 	"unicode/utf8"
 
@@ -57,4 +58,24 @@ func TestSchemeDowngradeNormalizesDefaultPorts(t *testing.T) {
 	if !found {
 		t.Fatalf("expected MCP-DIFF-002 scheme downgrade finding, got %+v", rep.Findings)
 	}
+}
+
+func FuzzAuditParseAndRedact(f *testing.F) {
+	f.Add([]byte(`{"mcpServers":{"a":{"url":"http://example.com/mcp?api_key=SECRET123","command":"npx","args":["-y","pkg"]}}}`))
+	f.Add([]byte(`{"tools":[{"name":"t","description":"desc","inputSchema":{"type":"object"}}]}`))
+	f.Add([]byte(`{"servers":[{"server":{"name":"io.x/y","remotes":[{"type":"sse","url":"https://user:pass@x.example/mcp"}]}}]}`))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		snap, err := snapshot.ParseBytes(data)
+		if err != nil {
+			return
+		}
+		rep := Audit(snap)
+		if _, err := json.Marshal(rep); err != nil {
+			t.Fatalf("Audit report failed to marshal: %v", err)
+		}
+		same := Compare(snap, snap)
+		if len(same.Findings) != 0 {
+			t.Fatalf("identical snapshot produced findings: %+v", same.Findings)
+		}
+	})
 }

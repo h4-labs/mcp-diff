@@ -14,15 +14,20 @@ def main() -> int:
     ap.add_argument("--full-json", default="docs/census_full_2026-12-25_summary.json")
     ap.add_argument("--prev-json", default="docs/census_full_2026-12-23_summary.json")
     ap.add_argument("--drift-json", default="docs/census_drift_2026-12-23_to_25.json")
+    ap.add_argument("--base-json", default="", help="Optional earliest baseline JSON for 3-point longitudinal drift")
+    ap.add_argument("--drift-base-json", default="", help="Optional drift JSON comparing --base-json -> --prev-json")
+    ap.add_argument("--drift-note", default="", help="Optional plain-text attribution note for the latest drift pair")
     ap.add_argument("--slice-json", default="docs/census_2026-12-23_summary.json")
     ap.add_argument("--csv-gz", default="docs/census_full_2026-12-25.csv.gz")
     ap.add_argument("--site-dir", default="docs/site")
     args = ap.parse_args()
 
     full_data = json.load(open(args.full_json, "r", encoding="utf-8"))
-    prev_data = json.load(open(args.prev_json, "r", encoding="utf-8")) if os.path.exists(args.prev_json) else None
-    drift_data = json.load(open(args.drift_json, "r", encoding="utf-8")) if os.path.exists(args.drift_json) else None
-    slice_data = json.load(open(args.slice_json, "r", encoding="utf-8")) if os.path.exists(args.slice_json) else None
+    prev_data = json.load(open(args.prev_json, "r", encoding="utf-8")) if args.prev_json and os.path.exists(args.prev_json) else None
+    drift_data = json.load(open(args.drift_json, "r", encoding="utf-8")) if args.drift_json and os.path.exists(args.drift_json) else None
+    base_data = json.load(open(args.base_json, "r", encoding="utf-8")) if args.base_json and os.path.exists(args.base_json) else None
+    drift_base_data = json.load(open(args.drift_base_json, "r", encoding="utf-8")) if args.drift_base_json and os.path.exists(args.drift_base_json) else None
+    slice_data = json.load(open(args.slice_json, "r", encoding="utf-8")) if args.slice_json and os.path.exists(args.slice_json) else None
 
     csv_name = os.path.basename(args.csv_gz)
     csv_mib = round(os.path.getsize(args.csv_gz) / (1024 * 1024), 2) if os.path.exists(args.csv_gz) else 0.0
@@ -32,6 +37,9 @@ def main() -> int:
         "full": full_data,
         "prev": prev_data,
         "drift": drift_data,
+        "base": base_data,
+        "driftBase": drift_base_data,
+        "driftNote": args.drift_note,
         "slice": slice_data,
         "meta": {"csvName": csv_name, "csvMiB": csv_mib, "fullName": full_name},
     }).replace("</", "<\\/")
@@ -124,9 +132,19 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 
 <section id="view-drift" class="hidden">
   <div class="card">
-    <h2>25-Hour Longitudinal Drift (Publisher-Attributed)</h2>
+    <h2 id="drift-heading">Longitudinal Drift (Publisher-Attributed)</h2>
     <div class="callout" id="drift-callout"></div>
     <table id="drift-table"></table>
+  </div>
+  <div id="drift-hosts-card" class="grid hidden" style="margin-top:16px">
+    <div class="card">
+      <h2>Top Remote Hosts Among Added Servers</h2>
+      <div id="drift-new-hosts"></div>
+    </div>
+    <div class="card">
+      <h2 id="host-changes-title">Existing Servers Changing Remote Hosts</h2>
+      <table id="host-changes-table"></table>
+    </div>
   </div>
 </section>
 
@@ -168,8 +186,13 @@ const D = __EMBEDDED__;
 const F = D.full;
 const P = D.prev;
 const DR = D.drift;
+const B = D.base;
+const DRB = D.driftBase;
+const DR_NOTE = D.driftNote || "";
 const S = D.slice;
 const M = D.meta || {};
+
+function shortDate(ts){ return String(ts || "").slice(0, 16).replace("T", " ") + (ts ? "Z" : ""); }
 
 function esc(s){
   return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -258,27 +281,78 @@ function init(){
     const phy = P.hygieneFindings || {};
     const pOciT = (P.packageRegistries || {}).oci || 0;
     const pOciP = (P.packagePinnedSha256 || {}).oci || 0;
-    document.getElementById("drift-callout").innerHTML =
-      "<strong>Attribution note:</strong> Across " + fmt(DR.commonServers) + " common servers, <code>" +
-      fmt(DR.unflaggedSecretHeaderFixes) + "</code> fixed <code>isSecret</code> on headers and <code>" +
-      fmt(DR.ociPinGained) + "</code> migrated existing OCI refs to <code>@sha256:</code>. " +
-      "Of <code>" + fmt(DR.removedServers) + "</code> removed servers, <code>74</code> belonged to a single namespace (<code>com.clauxel.*</code>, 71 with unflagged headers, 0 remaining; 5/5 sampled returned live HTTP 404). " +
-      "The <code>+" + fmt(ociPin - pOciP) + "</code> pinned OCI refs came from a single new server (<code>io.github.jmrplens/arcane-mcp</code> v3.0.0).";
-    document.getElementById("drift-table").innerHTML =
-      "<thead><tr><th>Metric</th><th class='num'>2026-12-23</th><th class='num'>2026-12-25</th><th class='num'>Delta</th></tr></thead><tbody>" +
-      [
-        ["Unique latest servers", fmt(pn), fmt(n), signed(n - pn) + " (+" + fmt(DR.addedServers) + " / -" + fmt(DR.removedServers) + ")"],
-        ["Common servers (version bumps)", "—", fmt(DR.commonServers), fmt(DR.versionBumps) + " bumps"],
-        ["Missing repository.url", fmt(phy.missingRepoURL), fmt(hy.missingRepoURL), signed(hy.missingRepoURL - phy.missingRepoURL)],
-        ["Servers with remote endpoints", fmt(P.serversWithRemote), fmt(F.serversWithRemote), signed(F.serversWithRemote - P.serversWithRemote)],
-        ["Servers with local packages", fmt(P.serversWithPackages), fmt(F.serversWithPackages), signed(F.serversWithPackages - P.serversWithPackages)],
-        ["Legacy sse servers", fmt(phy.legacySSEServers), fmt(hy.legacySSEServers), signed(hy.legacySSEServers - phy.legacySSEServers)],
-        ["OCI refs pinned (@sha256:)", fmt(pOciP) + " / " + fmt(pOciT) + " (" + pct(pOciP, pOciT) + ")", fmt(ociPin) + " / " + fmt(ociTotal) + " (" + pct(ociPin, ociTotal) + ")", signed(ociPin - pOciP)],
-        ["Unflagged credential headers", fmt(phy.unflaggedSecretHeaderServers), fmt(hy.unflaggedSecretHeaderServers), signed(hy.unflaggedSecretHeaderServers - phy.unflaggedSecretHeaderServers)],
-        ["Unflagged credential env vars (upper bound)", fmt(phy.unflaggedSecretEnvServers), fmt(hy.unflaggedSecretEnvServers), signed(hy.unflaggedSecretEnvServers - phy.unflaggedSecretEnvServers)],
-        ["Unflagged credential query params", fmt(phy.unflaggedSecretQueryServers), fmt(hy.unflaggedSecretQueryServers), signed(hy.unflaggedSecretQueryServers - phy.unflaggedSecretQueryServers)],
-      ].map(([m, a, b, d]) => "<tr><td>" + esc(m) + "</td><td class='num'>" + esc(a) + "</td><td class='num'>" + esc(b) + "</td><td class='num'>" + esc(d) + "</td></tr>").join("") +
-      "</tbody>";
+    const is3Pt = Boolean(B && DRB);
+    const pLabel = shortDate(P.startedAt || "").slice(0, 10) || "Prev";
+    const fLabel = shortDate(F.startedAt || "").slice(0, 16) || "Latest";
+    if (is3Pt) {
+      const bLabel = shortDate(B.startedAt || "").slice(0, 10) || "Base";
+      const bn = B.uniqueLatestServers;
+      const bhy = B.hygieneFindings || {};
+      const bOciT = (B.packageRegistries || {}).oci || 0;
+      const bOciP = (B.packagePinnedSha256 || {}).oci || 0;
+      document.getElementById("tab-drift").textContent = "3-Point Drift (" + bLabel.slice(5) + " → " + fLabel.slice(5, 10) + ")";
+      document.getElementById("drift-heading").textContent = "3-Point Longitudinal Drift (Publisher-Attributed)";
+      const defaultNote =
+        "Latest window (" + pLabel + " → " + fLabel + "): across " + fmt(DR.commonServers) + " common servers, " +
+        fmt(DR.addedServers) + " added / " + fmt(DR.removedServers) + " removed, " +
+        fmt(DR.versionBumps) + " version bumps, " +
+        fmt(DR.unflaggedSecretHeaderFixes) + " unflagged-header fixes, " +
+        fmt(DR.ociPinGained) + " existing servers gained OCI @sha256: pins" +
+        (DR.remoteHostsAvailable ? ", and " + fmt(DR.remoteHostChanges) + " common servers changed remote_hosts." : ".");
+      document.getElementById("drift-callout").textContent = DR_NOTE || defaultNote;
+      document.getElementById("drift-table").innerHTML =
+        "<thead><tr><th>Metric</th><th class='num'>" + esc(bLabel) + "</th><th class='num'>" + esc(pLabel) + "</th><th class='num'>" + esc(fLabel) + "</th><th class='num'>Latest Delta</th></tr></thead><tbody>" +
+        [
+          ["Unique latest servers", fmt(bn), fmt(pn), fmt(n), signed(n - pn) + " (+" + fmt(DR.addedServers) + " / -" + fmt(DR.removedServers) + ")"],
+          ["Common servers (version bumps)", "—", fmt(DRB.commonServers) + " (" + fmt(DRB.versionBumps) + ")", fmt(DR.commonServers) + " (" + fmt(DR.versionBumps) + ")", fmt(DR.versionBumps) + " bumps"],
+          ["Missing repository.url", fmt(bhy.missingRepoURL), fmt(phy.missingRepoURL), fmt(hy.missingRepoURL), signed(hy.missingRepoURL - phy.missingRepoURL)],
+          ["Servers with remote endpoints", fmt(B.serversWithRemote), fmt(P.serversWithRemote), fmt(F.serversWithRemote), signed(F.serversWithRemote - P.serversWithRemote)],
+          ["Servers with local packages", fmt(B.serversWithPackages), fmt(P.serversWithPackages), fmt(F.serversWithPackages), signed(F.serversWithPackages - P.serversWithPackages)],
+          ["Legacy sse servers", fmt(bhy.legacySSEServers), fmt(phy.legacySSEServers), fmt(hy.legacySSEServers), signed(hy.legacySSEServers - phy.legacySSEServers)],
+          ["OCI refs pinned (@sha256:)", fmt(bOciP) + "/" + fmt(bOciT) + " (" + pct(bOciP, bOciT) + ")", fmt(pOciP) + "/" + fmt(pOciT) + " (" + pct(pOciP, pOciT) + ")", fmt(ociPin) + "/" + fmt(ociTotal) + " (" + pct(ociPin, ociTotal) + ")", signed(ociPin - pOciP)],
+          ["Unflagged credential headers", fmt(bhy.unflaggedSecretHeaderServers), fmt(phy.unflaggedSecretHeaderServers), fmt(hy.unflaggedSecretHeaderServers), signed(hy.unflaggedSecretHeaderServers - phy.unflaggedSecretHeaderServers)],
+          ["Unflagged credential env vars (upper bound)", fmt(bhy.unflaggedSecretEnvServers), fmt(phy.unflaggedSecretEnvServers), fmt(hy.unflaggedSecretEnvServers), signed(hy.unflaggedSecretEnvServers - phy.unflaggedSecretEnvServers)],
+          ["Unflagged credential query params", fmt(bhy.unflaggedSecretQueryServers), fmt(phy.unflaggedSecretQueryServers), fmt(hy.unflaggedSecretQueryServers), signed(hy.unflaggedSecretQueryServers - phy.unflaggedSecretQueryServers)],
+          ["Remote host changes (common servers)", "n/a", "n/a", DR.remoteHostsAvailable ? fmt(DR.remoteHostChanges) : "n/a", DR.remoteHostsAvailable ? "tracked" : "n/a"],
+        ].map(([m, a, b, c, d]) => "<tr><td>" + esc(m) + "</td><td class='num'>" + esc(a) + "</td><td class='num'>" + esc(b) + "</td><td class='num'>" + esc(c) + "</td><td class='num'>" + esc(d) + "</td></tr>").join("") +
+        "</tbody>";
+    } else {
+      document.getElementById("tab-drift").textContent = "25h Drift (Dec 23 → Dec 25)";
+      document.getElementById("drift-callout").innerHTML =
+        DR_NOTE ? esc(DR_NOTE) :
+        "<strong>Attribution note:</strong> Across " + fmt(DR.commonServers) + " common servers, <code>" +
+        fmt(DR.unflaggedSecretHeaderFixes) + "</code> fixed <code>isSecret</code> on headers and <code>" +
+        fmt(DR.ociPinGained) + "</code> migrated existing OCI refs to <code>@sha256:</code>. " +
+        "Of <code>" + fmt(DR.removedServers) + "</code> removed servers, <code>74</code> belonged to a single namespace (<code>com.clauxel.*</code>, 71 with unflagged headers, 0 remaining; 5/5 sampled returned live HTTP 404). " +
+        "The <code>+" + fmt(ociPin - pOciP) + "</code> pinned OCI refs came from a single new server (<code>io.github.jmrplens/arcane-mcp</code> v3.0.0).";
+      document.getElementById("drift-table").innerHTML =
+        "<thead><tr><th>Metric</th><th class='num'>2026-12-23</th><th class='num'>2026-12-25</th><th class='num'>Delta</th></tr></thead><tbody>" +
+        [
+          ["Unique latest servers", fmt(pn), fmt(n), signed(n - pn) + " (+" + fmt(DR.addedServers) + " / -" + fmt(DR.removedServers) + ")"],
+          ["Common servers (version bumps)", "—", fmt(DR.commonServers), fmt(DR.versionBumps) + " bumps"],
+          ["Missing repository.url", fmt(phy.missingRepoURL), fmt(hy.missingRepoURL), signed(hy.missingRepoURL - phy.missingRepoURL)],
+          ["Servers with remote endpoints", fmt(P.serversWithRemote), fmt(F.serversWithRemote), signed(F.serversWithRemote - P.serversWithRemote)],
+          ["Servers with local packages", fmt(P.serversWithPackages), fmt(F.serversWithPackages), signed(F.serversWithPackages - P.serversWithPackages)],
+          ["Legacy sse servers", fmt(phy.legacySSEServers), fmt(hy.legacySSEServers), signed(hy.legacySSEServers - phy.legacySSEServers)],
+          ["OCI refs pinned (@sha256:)", fmt(pOciP) + " / " + fmt(pOciT) + " (" + pct(pOciP, pOciT) + ")", fmt(ociPin) + " / " + fmt(ociTotal) + " (" + pct(ociPin, ociTotal) + ")", signed(ociPin - pOciP)],
+          ["Unflagged credential headers", fmt(phy.unflaggedSecretHeaderServers), fmt(hy.unflaggedSecretHeaderServers), signed(hy.unflaggedSecretHeaderServers - phy.unflaggedSecretHeaderServers)],
+          ["Unflagged credential env vars (upper bound)", fmt(phy.unflaggedSecretEnvServers), fmt(hy.unflaggedSecretEnvServers), signed(hy.unflaggedSecretEnvServers - phy.unflaggedSecretEnvServers)],
+          ["Unflagged credential query params", fmt(phy.unflaggedSecretQueryServers), fmt(hy.unflaggedSecretQueryServers), signed(hy.unflaggedSecretQueryServers - phy.unflaggedSecretQueryServers)],
+        ].map(([m, a, b, d]) => "<tr><td>" + esc(m) + "</td><td class='num'>" + esc(a) + "</td><td class='num'>" + esc(b) + "</td><td class='num'>" + esc(d) + "</td></tr>").join("") +
+        "</tbody>";
+    }
+    if (DR.remoteHostsAvailable) {
+      document.getElementById("drift-hosts-card").classList.remove("hidden");
+      renderBars("drift-new-hosts", DR.topNewServerHosts || [], "var(--accent)", DR.addedServers || 0);
+      document.getElementById("host-changes-title").textContent =
+        "Existing Servers Changing Remote Hosts (" + fmt(DR.remoteHostChanges) + " total)";
+      const samples = (DR.remoteHostChangeSamples || []).slice(0, 15);
+      document.getElementById("host-changes-table").innerHTML = samples.length
+        ? "<thead><tr><th>Server</th><th>Before</th><th>After</th></tr></thead><tbody>" +
+          samples.map(s => "<tr><td><code>" + esc(s.name) + "</code></td><td>" + esc(s.before || "—") + "</td><td>" + esc(s.after || "—") + "</td></tr>").join("") +
+          "</tbody>"
+        : "<tbody><tr><td class='sub'>Zero existing servers changed remote_hosts in this window.</td></tr></tbody>";
+    }
   } else {
     document.getElementById("tab-drift").classList.add("hidden");
   }

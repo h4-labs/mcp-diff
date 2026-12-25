@@ -19,7 +19,7 @@ Comparison of three exhaustive, error-free crawls of `https://registry.modelcont
 | Legacy `sse` servers | `1,157` | `1,157` | `1,157` | `0` |
 | Plaintext non-localhost `http://`/`ws://` | `0` | `0` | `0` | `0` |
 | Embedded userinfo in remote URL | `0` | `0` | `0` | `0` |
-| Unflagged credential headers (`isSecret != true`) | `425` | `355` | `355` | `0` (`0` fixes, `0` new) |
+| Unflagged credential headers (`isSecret != true`) | `425` | `355` | `355` | `0` (`0` fixes, `0` new)\* |
 | Unflagged credential env vars (keyword upper bound) | `553` | `554` | `555` | `+1` |
 | Unflagged credential query params | `17` | `17` | `17` | `0` |
 | OCI refs pinned (`@sha256:`) | `29 / 2,990` (`0.97%`) | `31 / 3,014` (`1.03%`) | `31 / 3,025` (`1.02%`) | `0` pinned / `+11` refs |
@@ -43,6 +43,7 @@ These observations represent public registry metadata updates only (not evidence
 - **Top remote hosts among newly added servers:** `mcp.apify.com` (`18`), `gateway.pipeworx.io` (`13`), `connect.repository.business` (`2`), `www.kreydlabs.com` (`2`), `api-oiyo.861106.workers.dev` (`2`), `api.oiyo.net` (`2`).
 - **Removals (`7`):** `com.adityaarsharma.audit/sitewalk`, `com.jeyaya/botverse`, `com.zhiyuanv/aigccheck`, `dev.workers.perpgap.perp-gap-api/perp-gap`, `io.github.goldmarklabs/crispparse-mcp`, `io.leadsail.api/store-audit`, `net.turingcorp.mcp/decider` (`0` had unflagged secret headers).
 - **Prior `2026-12-23 → 25a` attribution retained in full in** [`registry-drift-24h-2026-12.md`](registry-drift-24h-2026-12.md) (notably the `-70` drop in unflagged headers driven by the `74` `com.clauxel.*` deletions, and `+2` pinned OCI refs from `io.github.jmrplens/arcane-mcp`).
+- **\*`isSecret` upper-bound caveat:** The three snapshots above checked top-level `headers[].isSecret` only; spot-checking live manifests on `2026-12-25` showed servers using template values (e.g., `dev.e2a/mcp-server`, `ai.bowmark/bowmark`, `ai.beliefstate/investor-research`) set `"isSecret": true` inside `headers[].variables.{key}`. Both `scripts/registry_census.py` and Go `internal/snapshot` now honor referenced `variables.*.isSecret` for Snapshot #3 and CLI runs.
 
 ## Reproduce
 

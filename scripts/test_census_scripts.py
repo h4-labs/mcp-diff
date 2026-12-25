@@ -104,6 +104,33 @@ class CensusScriptsTest(unittest.TestCase):
         self.assertFalse(registry_census.is_secret_like("docspace_oauth_auth_token_ttl"))
         self.assertTrue(registry_census.is_secret_like("authorization"))
 
+    def test_is_kv_secret_flagged_checks_referenced_variables(self) -> None:
+        # Top-level flag
+        self.assertTrue(registry_census.is_kv_secret_flagged({"name": "Authorization", "isSecret": True}))
+        # Nested variable referenced in value template (e.g., e2a / bowmark / beliefstate)
+        self.assertTrue(registry_census.is_kv_secret_flagged({
+            "name": "Authorization",
+            "value": "Bearer {api_key}",
+            "variables": {"api_key": {"isSecret": True}},
+        }))
+        # Missing variables block (e.g., packmind)
+        self.assertFalse(registry_census.is_kv_secret_flagged({
+            "name": "Authorization",
+            "value": "Bearer {packmind_mcp_token}",
+        }))
+        # Unreferenced decoy variable must NOT suppress finding
+        self.assertFalse(registry_census.is_kv_secret_flagged({
+            "name": "Authorization",
+            "value": "Bearer {api_key}",
+            "variables": {"unrelated": {"isSecret": True}},
+        }))
+        # Variable explicitly marked false
+        self.assertFalse(registry_census.is_kv_secret_flagged({
+            "name": "Authorization",
+            "value": "Bearer {tok}",
+            "variables": {"tok": {"isSecret": False}},
+        }))
+
 
 if __name__ == "__main__":
     unittest.main()

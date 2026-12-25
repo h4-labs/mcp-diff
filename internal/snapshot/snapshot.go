@@ -204,9 +204,44 @@ type rawPackage struct {
 	PackageArguments     []rawKVDef `json:"packageArguments"`
 }
 
+type rawKVVar struct {
+	IsSecret bool `json:"isSecret"`
+}
+
 type rawKVDef struct {
-	Name     string `json:"name"`
-	IsSecret bool   `json:"isSecret"`
+	Name      string              `json:"name"`
+	Value     string              `json:"value"`
+	IsSecret  bool                `json:"isSecret"`
+	Variables map[string]rawKVVar `json:"variables"`
+}
+
+func (kv rawKVDef) isSecretFlagged() bool {
+	if kv.IsSecret {
+		return true
+	}
+	if len(kv.Variables) == 0 || kv.Value == "" {
+		return false
+	}
+	s := kv.Value
+	for {
+		open := strings.IndexByte(s, '{')
+		if open < 0 {
+			break
+		}
+		rest := s[open+1:]
+		closeIdx := strings.IndexByte(rest, '}')
+		if closeIdx < 0 {
+			break
+		}
+		if closeIdx > 0 {
+			name := rest[:closeIdx]
+			if v, ok := kv.Variables[name]; ok && v.IsSecret {
+				return true
+			}
+		}
+		s = rest[closeIdx+1:]
+	}
+	return false
 }
 
 type rawLocalServer struct {
@@ -266,7 +301,7 @@ func fromRegistryList(list []rawRegistryServer) *Snapshot {
 				if h.Name != "" {
 					re.HeaderNames = append(re.HeaderNames, h.Name)
 				}
-				if IsSecretLikeName(h.Name) && !h.IsSecret {
+				if IsSecretLikeName(h.Name) && !h.isSecretFlagged() {
 					re.InsecureHeaders = append(re.InsecureHeaders, h.Name)
 				}
 			}
@@ -295,12 +330,12 @@ func fromRegistryList(list []rawRegistryServer) *Snapshot {
 				PinnedDigest: hasValidSHA256Pin(p.Identifier, p.Version),
 			}
 			for _, ev := range p.EnvironmentVariables {
-				if IsSecretLikeName(ev.Name) && !ev.IsSecret {
+				if IsSecretLikeName(ev.Name) && !ev.isSecretFlagged() {
 					pe.InsecureEnv = append(pe.InsecureEnv, ev.Name)
 				}
 			}
 			for _, pa := range p.PackageArguments {
-				if IsSecretLikeName(pa.Name) && !pa.IsSecret {
+				if IsSecretLikeName(pa.Name) && !pa.isSecretFlagged() {
 					pe.InsecureArgs = append(pe.InsecureArgs, pa.Name)
 				}
 			}

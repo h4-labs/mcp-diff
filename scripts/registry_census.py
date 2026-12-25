@@ -67,6 +67,24 @@ def _raw_secret_keyword_match(name: str) -> bool:
     return any(k in low for k in SECRET_KEYWORDS)
 
 
+_VAR_PLACEHOLDER_RE = re.compile(r"\{([^{}]+)\}")
+
+
+def is_kv_secret_flagged(kv: dict) -> bool:
+    """Return True if a Registry KeyValueInput marks its secret at top level or via referenced variable."""
+    if kv.get("isSecret") is True:
+        return True
+    vars_map = kv.get("variables")
+    val = kv.get("value")
+    if not isinstance(vars_map, dict) or not isinstance(val, str):
+        return False
+    refs = _VAR_PLACEHOLDER_RE.findall(val)
+    return any(
+        isinstance(vars_map.get(ref), dict) and vars_map[ref].get("isSecret") is True
+        for ref in refs
+    )
+
+
 def fetch_page(cursor: str | None, limit: int, timeout: int) -> dict:
     params = {"version": "latest", "limit": str(limit)}
     if cursor:
@@ -243,7 +261,7 @@ def run_census(
                 if not isinstance(h, dict):
                     continue
                 hname = (h.get("name") or "").strip()
-                if hname and not h.get("isSecret", False):
+                if hname and not is_kv_secret_flagged(h):
                     if _raw_secret_keyword_match(hname) and not is_secret_like(hname):
                         filtered_suffix_matches[hname.lower()] += 1
                     elif is_secret_like(hname):
@@ -296,7 +314,7 @@ def run_census(
                 if not isinstance(ev, dict):
                     continue
                 ename = (ev.get("name") or "").strip()
-                if ename and not ev.get("isSecret", False):
+                if ename and not is_kv_secret_flagged(ev):
                     if _raw_secret_keyword_match(ename) and not is_secret_like(ename):
                         filtered_suffix_matches[ename.lower()] += 1
                     elif is_secret_like(ename):

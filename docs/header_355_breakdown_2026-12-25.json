@@ -1,0 +1,28 @@
+{
+  "verifiedAt": "2026-12-25T19:38:43Z",
+  "sourceSnapshot": "docs/census_full_2026-12-25b.csv.gz",
+  "serversChecked": 355,
+  "breakdown": {
+    "UNFLAGGED": 222,
+    "NESTED_OK": 133,
+    "FIXED_OR_OTHER": 0,
+    "ERR": 0
+  },
+  "smitheryInOriginal355": 107,
+  "nonSmitheryInOriginal355": 248,
+  "note": "Re-queried all 355 servers flagged by top-level headers[].isSecret != true using is_kv_secret_flagged (checking referenced headers[].variables.{key}.isSecret == true). 133 (37.5%) were valid nested secret declarations; 222 (62.5%) omit isSecret everywhere. Zero API errors.",
+  "nestedOkSamples": [
+    "ai.beliefstate/investor-research",
+    "ai.bowmark/bowmark",
+    "ai.decisionlog/mcp",
+    "ai.drawmode/drawmode",
+    "ai.hyperscale0/hyperscale-tenant-tools",
+    "ai.jylus/context",
+    "ai.mcpsend/mcpsend",
+    "ai.postfleet/postfleet",
+    "ai.primateintelligence/mcp",
+    "ai.tunee/tunee",
+    "ai.vynn/grocery-prices",
+    "app.linkgpt/linkgpt"
+  ]
+}

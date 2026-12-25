@@ -16,7 +16,7 @@ Compares two Model Context Protocol (MCP) JSON snapshots offline (`mcp-diff diff
 | `MCP-AUDIT-004` | `MEDIUM` | Unpinned OCI image (missing `@sha256:`) or mutable `npx`/`uvx` invocation |
 | `MCP-AUDIT-005` | `MEDIUM` | Deprecated legacy `sse` transport instead of `streamable-http` |
 | `MCP-AUDIT-006` | `HIGH` | Risky shell/runtime execution or high-risk env key (`NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`, `LD_PRELOAD`, etc.) |
-| `MCP-AUDIT-007` | `CRITICAL` | Tool description matching prompt-override or exfiltration indicators |
+| `MCP-AUDIT-007` | `CRITICAL` | Tool description matching prompt-override/exfiltration indicators or hidden/bidi/tag-plane Unicode smuggling |
 | `MCP-AUDIT-008` | `LOW` | Official MCP Registry manifest missing `repository.url` provenance |
 
 ### Two-Snapshot Drift (`mcp-diff diff`)
@@ -37,7 +37,7 @@ Compares two Model Context Protocol (MCP) JSON snapshots offline (`mcp-diff diff
 ## Supported Formats (Auto-Detected)
 
 1. **Official MCP Registry snapshots** (`{"servers": [{"server": {...}}]}` or flat array)
-2. **Local client configs** (`{"mcpServers": {...}}` and OpenCode `{"mcp": {...}}`)
+2. **Local client configs** (`{"mcpServers": {...}}`, Claude Code `{"projects": {"<path>": {"mcpServers": {...}}}}`, and OpenCode `{"mcp": {...}}` with string or array `command` forms)
 3. **`tools/list` snapshots** (`{"tools": [{"name", "description", "inputSchema"}]}`) with canonical key-order-independent SHA-256 hashing
 
 ## Install

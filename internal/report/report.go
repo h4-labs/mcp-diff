@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/h4-labs/mcp-diff/internal/diff"
@@ -58,7 +59,7 @@ func ToSARIF(rep *diff.DiffReport, version string) ([]byte, error) {
 	if artifact == "" {
 		artifact = "mcp-snapshot.json"
 	}
-	artifact = strings.ReplaceAll(artifact, `\`, `/`)
+	artifact = encodeSARIFURI(artifact)
 
 	for _, f := range rep.Findings {
 		idx, ok := ruleIdx[f.RuleID]
@@ -115,4 +116,21 @@ func ToSARIF(rep *diff.DiffReport, version string) ([]byte, error) {
 		}},
 	}
 	return json.MarshalIndent(doc, "", "  ")
+}
+
+func encodeSARIFURI(p string) string {
+	s := strings.ReplaceAll(p, `\`, "/")
+	prefix := ""
+	if len(s) >= 2 && s[1] == ':' && ((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z')) {
+		prefix = s[:2]
+		s = s[2:]
+	}
+	parts := strings.Split(s, "/")
+	for i, seg := range parts {
+		if seg == "" {
+			continue
+		}
+		parts[i] = url.PathEscape(seg)
+	}
+	return prefix + strings.Join(parts, "/")
 }

@@ -60,4 +60,20 @@ func TestMarkdownAndSARIF(t *testing.T) {
 	if strings.Contains(locURI, `\`) {
 		t.Fatalf("expected slash-normalized SARIF URI, got %q", locURI)
 	}
+
+	// Verify RFC 3986 percent-encoding while preserving Windows drive letter colon.
+	a.Source = `C:\my dir\mcp#1.json`
+	drep2 := diff.Compare(b, a)
+	dsarif2, err := ToSARIF(drep2, "0.4.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sdoc2 map[string]any
+	if err := json.Unmarshal(dsarif2, &sdoc2); err != nil {
+		t.Fatal(err)
+	}
+	uri2 := sdoc2["runs"].([]any)[0].(map[string]any)["results"].([]any)[0].(map[string]any)["locations"].([]any)[0].(map[string]any)["physicalLocation"].(map[string]any)["artifactLocation"].(map[string]any)["uri"].(string)
+	if uri2 != "C:/my%20dir/mcp%231.json" {
+		t.Fatalf("got SARIF URI %q, want %q", uri2, "C:/my%20dir/mcp%231.json")
+	}
 }

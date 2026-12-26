@@ -16,8 +16,9 @@ Compares two Model Context Protocol (MCP) JSON snapshots offline (`mcp-diff diff
 | `MCP-AUDIT-004` | `MEDIUM` | Unpinned OCI image (missing `@sha256:`) or mutable `npx`/`uvx` invocation |
 | `MCP-AUDIT-005` | `MEDIUM` | Deprecated legacy `sse` transport instead of `streamable-http` |
 | `MCP-AUDIT-006` | `HIGH` | Risky shell/runtime execution or high-risk env key (`NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`, `LD_PRELOAD`, etc.) |
-| `MCP-AUDIT-007` | `CRITICAL` | Tool description matching prompt-override/exfiltration indicators or hidden/bidi/tag-plane Unicode smuggling |
+| `MCP-AUDIT-007` | `CRITICAL` | Tool description matching prompt-override/exfiltration indicators or hidden/bidi/tag-plane Unicode smuggling (emoji-safe on ZWJ/VS-16/RGI flags; decodes printable Tag-plane ASCII) |
 | `MCP-AUDIT-008` | `LOW` | Official MCP Registry manifest missing `repository.url` provenance |
+| `MCP-AUDIT-009` | `HIGH` / `CRITICAL` | SSRF, cloud IMDS (`169.254.169.254`, `fd00:ec2::254`, `metadata.google.internal`, alternate-base/IPv4-mapped encodings), dangerous scheme (`file://`, `gopher://`, `dict://`, etc.), or internal/loopback host in registry endpoints (`CWE-918`) |
 
 ### Two-Snapshot Drift (`mcp-diff diff`)
 
@@ -27,17 +28,18 @@ Compares two Model Context Protocol (MCP) JSON snapshots offline (`mcp-diff diff
 | `MCP-DIFF-002` | `HIGH` | Transport downgraded (`streamable-http` → `sse`) or scheme downgraded (`https://` → `http://`) |
 | `MCP-DIFF-003` | `HIGH` | New credential-like header, query param, or env var declared without `isSecret: true` |
 | `MCP-DIFF-004` | `MEDIUM` | Immutable `@sha256:` package pin removed or new unpinned OCI image added |
-| `MCP-DIFF-005` | `HIGH` / `CRITICAL` | Tool definition/schema digest changed (potential rug pull); `CRITICAL` when prompt-override, exfiltration indicators, or hidden/bidi/variation-selector Unicode are introduced |
+| `MCP-DIFF-005` | `HIGH` / `CRITICAL` | Tool definition/schema digest changed (potential rug pull); `CRITICAL` when prompt-override, exfiltration indicators, or hidden/bidi/variation-selector/tag-plane Unicode are introduced (emoji-safe on ZWJ/VS-16/RGI flags; decodes printable Tag-plane ASCII) |
 | `MCP-DIFF-006` | `MEDIUM` / `HIGH` | Local `stdio` MCP server command/arguments added or changed (`HIGH` on shell wrappers, `curl\|sh`, `NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`) |
 | `MCP-DIFF-007` | `LOW` | Source repository provenance URL changed or removed |
 | `MCP-DIFF-008` | `MEDIUM` / `HIGH` | New env var key added to local MCP server (`HIGH` for 31 runtime/hijack keys including `NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `PYTHONSTARTUP`, `PYTHONPATH`, `NODE_TLS_REJECT_UNAUTHORIZED`, `SSL_CERT_FILE`, `UV_EXTRA_INDEX_URL`, `GIT_SSH_COMMAND`, `HF_ENDPOINT`, etc.) |
 | `MCP-DIFF-009` | `LOW` / `MEDIUM` | MCP tool added (`MEDIUM`) or removed (`LOW`) in `tools/list` snapshots |
 | `MCP-DIFF-010` | `MEDIUM` | Remote MCP header definition or local `headers` key added relative to baseline (`CWE-522`, names only; never leaks values) |
+| `MCP-DIFF-011` | `HIGH` / `CRITICAL` | Added or changed MCP endpoint targeting cloud IMDS, alternate-encoded non-public IP, dangerous URL scheme, or registry loopback/private host (`CWE-918`) |
 
 ## Supported Formats (Auto-Detected)
 
 1. **Official MCP Registry snapshots** (`{"servers": [{"server": {...}}]}` or flat array)
-2. **Local client configs** (`{"mcpServers": {...}}`, VS Code `{"servers": {...}}` object map, Claude Code `{"projects": {"<path>": {"mcpServers": {...}}}}`, and OpenCode `{"mcp": {...}}` with string/array `command` and `env`/`environment`)
+2. **Local client configs** (`{"mcpServers": {...}}`, VS Code `{"servers": {...}}` object map, Claude Code `{"projects": {"<path>": {"mcpServers": {...}}}}`, OpenCode `{"mcp": {...}}` with string/array `command` and `env`/`environment`, Zed `settings.json` `{"context_servers": {...}}` including nested `command: {"path","args","env"}`, Windsurf/Gemini CLI `serverUrl`/`httpUrl`/`endpoint`/`http_headers` aliases, and OpenAI Codex CLI `config.toml` `[mcp_servers.<name>]` with zero external dependencies)
 3. **`tools/list` snapshots** (`{"tools": [{"name", "description", "inputSchema"}]}`) with canonical key-order-independent SHA-256 hashing
 
 ## Install
@@ -74,7 +76,7 @@ mcp-diff diff --format sarif --out mcp-diff.sarif --fail-on high before.json aft
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: h4-labs/mcp-diff@v0.4.0
+- uses: h4-labs/mcp-diff@v0.5.0
   with:
     before: "snapshots/baseline.json"
     after: "snapshots/current.json"

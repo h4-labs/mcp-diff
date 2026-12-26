@@ -11,6 +11,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 const MaxFileBytes = 32 << 20 // 32 MiB safety cap
@@ -112,6 +113,14 @@ func ParseBytes(data []byte) (*Snapshot, error) {
 
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil {
+		if utf8.Valid(data) {
+			if servers := parseCodexTOML(string(data)); len(servers) > 0 {
+				return &Snapshot{
+					Format:  FormatLocal,
+					Servers: servers,
+				}, nil
+			}
+		}
 		return nil, fmt.Errorf("parse json object: %w", err)
 	}
 	if raw, ok := top["servers"]; ok {
@@ -170,10 +179,13 @@ func ParseBytes(data []byte) (*Snapshot, error) {
 			return snap, nil
 		}
 	}
+	if raw, ok := top["context_servers"]; ok {
+		return fromLocalMap(raw)
+	}
 	if raw, ok := top["mcp"]; ok {
 		return fromLocalMap(raw)
 	}
-	return nil, errors.New("unrecognized MCP snapshot format (expected servers, mcpServers, mcp, or tools)")
+	return nil, errors.New("unrecognized MCP snapshot format (expected servers, mcpServers, context_servers, mcp, tools, or Codex TOML [mcp_servers.*])")
 }
 
 type rawRegistryEnvelope struct {
@@ -250,7 +262,11 @@ type rawLocalServer struct {
 	Env         map[string]any    `json:"env"`
 	Environment map[string]any    `json:"environment"`
 	URL         string            `json:"url"`
+	ServerURL   string            `json:"serverUrl"`
+	HTTPURL     string            `json:"httpUrl"`
+	Endpoint    string            `json:"endpoint"`
 	Headers     map[string]string `json:"headers"`
+	HTTPHeaders map[string]string `json:"http_headers"`
 }
 
 type rawTool struct {
@@ -385,22 +401,33 @@ func mergeClaudeProjectServers(snap *Snapshot, projRaw json.RawMessage) {
 	}
 }
 
-func parseCommandField(raw json.RawMessage, extraArgs []string) (string, []string) {
+func parseCommandField(raw json.RawMessage, extraArgs []string) (string, []string, map[string]any) {
 	if len(raw) == 0 {
-		return "", append([]string(nil), extraArgs...)
+		return "", append([]string(nil), extraArgs...), nil
 	}
 	var s string
 	if err := json.Unmarshal(raw, &s); err == nil {
-		return strings.TrimSpace(s), append([]string(nil), extraArgs...)
+		return strings.TrimSpace(s), append([]string(nil), extraArgs...), nil
 	}
 	var arr []string
 	if err := json.Unmarshal(raw, &arr); err == nil && len(arr) > 0 {
 		combined := make([]string, 0, len(arr)-1+len(extraArgs))
 		combined = append(combined, arr[1:]...)
 		combined = append(combined, extraArgs...)
-		return strings.TrimSpace(arr[0]), combined
+		return strings.TrimSpace(arr[0]), combined, nil
 	}
-	return "", append([]string(nil), extraArgs...)
+	var obj struct {
+		Path string         `json:"path"`
+		Args []string       `json:"args"`
+		Env  map[string]any `json:"env"`
+	}
+	if err := json.Unmarshal(raw, &obj); err == nil && (obj.Path != "" || len(obj.Args) > 0 || len(obj.Env) > 0) {
+		combined := make([]string, 0, len(obj.Args)+len(extraArgs))
+		combined = append(combined, obj.Args...)
+		combined = append(combined, extraArgs...)
+		return strings.TrimSpace(obj.Path), combined, obj.Env
+	}
+	return "", append([]string(nil), extraArgs...), nil
 }
 
 func fromLocalMap(raw json.RawMessage) (*Snapshot, error) {
@@ -413,11 +440,15 @@ func fromLocalMap(raw json.RawMessage) (*Snapshot, error) {
 		Servers: make(map[string]ServerEntry, len(m)),
 	}
 	for name, ls := range m {
-		envSet := make(map[string]bool, len(ls.Env)+len(ls.Environment))
+		cmd, args, nestedEnv := parseCommandField(ls.Command, ls.Args)
+		envSet := make(map[string]bool, len(ls.Env)+len(ls.Environment)+len(nestedEnv))
 		for k := range ls.Env {
 			envSet[k] = true
 		}
 		for k := range ls.Environment {
+			envSet[k] = true
+		}
+		for k := range nestedEnv {
 			envSet[k] = true
 		}
 		envKeys := make([]string, 0, len(envSet))
@@ -425,18 +456,37 @@ func fromLocalMap(raw json.RawMessage) (*Snapshot, error) {
 			envKeys = append(envKeys, k)
 		}
 		sort.Strings(envKeys)
-		headerKeys := make([]string, 0, len(ls.Headers))
+
+		headerSet := make(map[string]bool, len(ls.Headers)+len(ls.HTTPHeaders))
 		for k := range ls.Headers {
+			headerSet[k] = true
+		}
+		for k := range ls.HTTPHeaders {
+			headerSet[k] = true
+		}
+		headerKeys := make([]string, 0, len(headerSet))
+		for k := range headerSet {
 			headerKeys = append(headerKeys, k)
 		}
 		sort.Strings(headerKeys)
-		cmd, args := parseCommandField(ls.Command, ls.Args)
+
+		rawURL := ls.URL
+		if strings.TrimSpace(rawURL) == "" {
+			rawURL = ls.ServerURL
+		}
+		if strings.TrimSpace(rawURL) == "" {
+			rawURL = ls.HTTPURL
+		}
+		if strings.TrimSpace(rawURL) == "" {
+			rawURL = ls.Endpoint
+		}
+
 		snap.Servers[name] = ServerEntry{
 			Name:       name,
 			Command:    cmd,
 			Args:       args,
 			EnvKeys:    envKeys,
-			URL:        strings.TrimSpace(ls.URL),
+			URL:        strings.TrimSpace(rawURL),
 			HeaderKeys: headerKeys,
 		}
 	}

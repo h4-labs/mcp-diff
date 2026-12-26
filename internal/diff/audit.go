@@ -136,16 +136,19 @@ func Audit(snap *snapshot.Snapshot) *DiffReport {
 
 	for _, name := range sortedToolKeys(snap.Tools) {
 		t := snap.Tools[name]
-		descHidden := hasHiddenUnicode(t.Description)
-		nameHidden := hasHiddenUnicode(t.Name)
-		inj := rePromptInjection.MatchString(stripZeroWidth(t.Description))
-		if inj || descHidden || nameHidden {
+		descUni := InspectHiddenUnicode(t.Description)
+		nameUni := InspectHiddenUnicode(t.Name)
+		uni := combineUnicodeReports(descUni, nameUni)
+		inj := rePromptInjection.MatchString(stripZeroWidth(t.Description)) ||
+			(uni.DecodedTags != "" && rePromptInjection.MatchString(uni.DecodedTags))
+		if inj || uni.Detected {
 			title := "MCP Tool Description Contains Prompt-Injection Indicator"
 			detail := "tool description matches prompt-override or exfiltration phrase"
-			if (descHidden || nameHidden) && !inj {
+			if uni.Detected && !inj {
 				title = "MCP Tool Contains Hidden or Bidi Unicode"
 				detail = "tool metadata embeds invisible/bidi/tag-plane Unicode control characters"
 			}
+			detail = formatUnicodeDetail(detail, uni)
 			rep.add(Finding{
 				RuleID:   "MCP-AUDIT-007",
 				CWE:      "CWE-77",
@@ -162,7 +165,7 @@ func Audit(snap *snapshot.Snapshot) *DiffReport {
 	return rep
 }
 
-func auditRemoteURL(rep *DiffReport, target, rawURL, transport string, checkQuery bool) {
+func auditRemoteURL(rep *DiffReport, target, rawURL, transport string, isLocal bool) {
 	if strings.EqualFold(transport, "sse") {
 		rep.add(Finding{
 			RuleID:   "MCP-AUDIT-005",
@@ -174,14 +177,25 @@ func auditRemoteURL(rep *DiffReport, target, rawURL, transport string, checkQuer
 			After:    redactURL(rawURL),
 		})
 	}
+	if reason, sev, risky := classifyURLRisk(rawURL, !isLocal); risky {
+		rep.add(Finding{
+			RuleID:   "MCP-AUDIT-009",
+			CWE:      "CWE-918",
+			Severity: sev,
+			Target:   target,
+			Title:    "SSRF, Cloud Metadata, or Dangerous URL Scheme in MCP Endpoint",
+			Detail:   reason,
+			After:    redactURL(rawURL),
+		})
+	}
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
 		return
 	}
 	scheme := strings.ToLower(u.Scheme)
 	host := strings.ToLower(u.Hostname())
-	isLocal := host == "localhost" || host == "127.0.0.1" || host == "::1"
-	if (scheme == "http" || scheme == "ws") && !isLocal {
+	isLocalHost := host == "localhost" || host == "127.0.0.1" || host == "::1"
+	if (scheme == "http" || scheme == "ws") && !isLocalHost {
 		rep.add(Finding{
 			RuleID:   "MCP-AUDIT-001",
 			CWE:      "CWE-319",
@@ -203,7 +217,7 @@ func auditRemoteURL(rep *DiffReport, target, rawURL, transport string, checkQuer
 			After:    u.Scheme + "://[REDACTED]@" + u.Host + u.Path,
 		})
 	}
-	if checkQuery && u.RawQuery != "" {
+	if isLocal && u.RawQuery != "" {
 		var secretKeys []string
 		for k := range u.Query() {
 			if snapshot.IsSecretLikeName(k) {

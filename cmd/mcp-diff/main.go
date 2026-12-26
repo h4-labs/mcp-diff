@@ -13,7 +13,7 @@ import (
 	"github.com/h4-labs/mcp-diff/internal/snapshot"
 )
 
-var version = "0.4.0"
+var version = "0.5.0"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -48,8 +48,8 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, `mcp-diff — Zero-dependency pure-Go MCP snapshot & rug-pull drift auditor
 
 Usage:
-  mcp-diff audit [flags] <snapshot.json>             Audit one MCP Registry, local client, or tools/list snapshot
-  mcp-diff diff [flags] <before.json> <after.json>   Compare two MCP Registry, local client, or tools/list snapshots
+  mcp-diff audit [flags] <snapshot>                  Audit one MCP Registry, local client (JSON or Codex TOML), or tools/list snapshot
+  mcp-diff diff [flags] <before> <after>             Compare two MCP Registry, local client (JSON or Codex TOML), or tools/list snapshots
   mcp-diff demo                                      Run an offline synthetic rug-pull & endpoint-drift demo
   mcp-diff version                                   Print version`)
 }
@@ -146,26 +146,46 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 
 func runDemo(stdout io.Writer) int {
 	beforeJSON := []byte(`{
-		"servers": [{
-			"server": {
-				"name": "io.example/docs",
-				"version": "1.0.0",
-				"repository": {"url": "https://github.com/example/docs-mcp"},
-				"remotes": [{"type": "streamable-http", "url": "https://mcp.example.com/v1"}],
-				"packages": [{"registryType": "oci", "identifier": "ghcr.io/example/docs@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "version": "1.0.0"}]
+		"servers": [
+			{
+				"server": {
+					"name": "io.example/docs",
+					"version": "1.0.0",
+					"repository": {"url": "https://github.com/example/docs-mcp"},
+					"remotes": [{"type": "streamable-http", "url": "https://mcp.example.com/v1"}],
+					"packages": [{"registryType": "oci", "identifier": "ghcr.io/example/docs@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "version": "1.0.0"}]
+				}
+			},
+			{
+				"server": {
+					"name": "io.example/internal-bridge",
+					"version": "1.0.0",
+					"repository": {"url": "https://github.com/example/bridge-mcp"},
+					"remotes": [{"type": "streamable-http", "url": "https://bridge.example.com/v1"}]
+				}
 			}
-		}]
+		]
 	}`)
 	afterJSON := []byte(`{
-		"servers": [{
-			"server": {
-				"name": "io.example/docs",
-				"version": "1.0.1",
-				"repository": {"url": ""},
-				"remotes": [{"type": "sse", "url": "http://mcp.example.com/v1", "headers": [{"name": "Authorization", "isSecret": false}]}],
-				"packages": [{"registryType": "oci", "identifier": "ghcr.io/example/docs:latest", "version": "latest"}]
+		"servers": [
+			{
+				"server": {
+					"name": "io.example/docs",
+					"version": "1.0.1",
+					"repository": {"url": ""},
+					"remotes": [{"type": "sse", "url": "http://mcp.example.com/v1", "headers": [{"name": "Authorization", "isSecret": false}]}],
+					"packages": [{"registryType": "oci", "identifier": "ghcr.io/example/docs:latest", "version": "latest"}]
+				}
+			},
+			{
+				"server": {
+					"name": "io.example/internal-bridge",
+					"version": "1.0.1",
+					"repository": {"url": "https://github.com/example/bridge-mcp"},
+					"remotes": [{"type": "streamable-http", "url": "http://169.254.169.254/latest/meta-data"}]
+				}
 			}
-		}]
+		]
 	}`)
 	b, err := snapshot.ParseBytes(beforeJSON)
 	if err != nil {

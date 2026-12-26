@@ -193,6 +193,23 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 						After:    redactURL(r.URL),
 					})
 				}
+				if reason, sev, risky := classifyURLRisk(r.URL, true); risky {
+					var prevList []string
+					for _, pr := range prev.Remotes {
+						prevList = append(prevList, redactURL(pr.URL))
+					}
+					sort.Strings(prevList)
+					rep.add(Finding{
+						RuleID:   "MCP-DIFF-011",
+						CWE:      "CWE-918",
+						Severity: sev,
+						Target:   name,
+						Title:    "MCP Endpoint Targets Cloud Metadata, Internal SSRF Host, or Dangerous Scheme",
+						Detail:   reason,
+						Before:   strings.Join(prevList, ", "),
+						After:    redactURL(r.URL),
+					})
+				}
 			}
 			checkNewInsecureFields(rep, name, prevURLs[r.URL], r)
 		}
@@ -220,6 +237,18 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 					Target:   name,
 					Title:    "Local MCP Server URL Changed",
 					Detail:   "configured remote MCP URL changed relative to baseline",
+					Before:   redactURL(prev.URL),
+					After:    redactURL(cur.URL),
+				})
+			}
+			if reason, sev, risky := classifyURLRisk(cur.URL, false); risky {
+				rep.add(Finding{
+					RuleID:   "MCP-DIFF-011",
+					CWE:      "CWE-918",
+					Severity: sev,
+					Target:   name,
+					Title:    "MCP Endpoint Targets Cloud Metadata, Internal SSRF Host, or Dangerous Scheme",
+					Detail:   reason,
 					Before:   redactURL(prev.URL),
 					After:    redactURL(cur.URL),
 				})
@@ -350,45 +379,6 @@ func compareServers(rep *DiffReport, before, after map[string]snapshot.ServerEnt
 	}
 }
 
-func stripZeroWidth(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for _, r := range s {
-		if isHiddenUnicode(r) {
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
-
-func isHiddenUnicode(r rune) bool {
-	return r == 0x00AD ||
-		r == 0x034F ||
-		r == 0x061C ||
-		r == 0x115F ||
-		r == 0x1160 ||
-		r == 0x2800 ||
-		r == 0x3164 ||
-		(r >= 0x200B && r <= 0x200F) ||
-		(r >= 0x202A && r <= 0x202E) ||
-		(r >= 0x2060 && r <= 0x2064) ||
-		(r >= 0x2066 && r <= 0x2069) ||
-		(r >= 0xFE00 && r <= 0xFE0F) ||
-		r == 0xFEFF ||
-		(r >= 0xE0000 && r <= 0xE007F) ||
-		(r >= 0xE0100 && r <= 0xE01EF)
-}
-
-func hasHiddenUnicode(s string) bool {
-	for _, r := range s {
-		if isHiddenUnicode(r) {
-			return true
-		}
-	}
-	return false
-}
-
 func checkAddedServer(rep *DiffReport, cur snapshot.ServerEntry) {
 	for _, r := range cur.Remotes {
 		rep.add(Finding{
@@ -400,6 +390,17 @@ func checkAddedServer(rep *DiffReport, cur snapshot.ServerEntry) {
 			Detail:   "server was not present in baseline snapshot",
 			After:    redactURL(r.URL),
 		})
+		if reason, sev, risky := classifyURLRisk(r.URL, true); risky {
+			rep.add(Finding{
+				RuleID:   "MCP-DIFF-011",
+				CWE:      "CWE-918",
+				Severity: sev,
+				Target:   cur.Name,
+				Title:    "MCP Endpoint Targets Cloud Metadata, Internal SSRF Host, or Dangerous Scheme",
+				Detail:   reason,
+				After:    redactURL(r.URL),
+			})
+		}
 		if len(r.InsecureHeaders) > 0 || len(r.InsecureQuery) > 0 {
 			fields := append(append([]string(nil), r.InsecureHeaders...), r.InsecureQuery...)
 			rep.add(Finding{
@@ -423,6 +424,17 @@ func checkAddedServer(rep *DiffReport, cur snapshot.ServerEntry) {
 			Detail:   "server was not present in baseline snapshot",
 			After:    redactURL(cur.URL),
 		})
+		if reason, sev, risky := classifyURLRisk(cur.URL, false); risky {
+			rep.add(Finding{
+				RuleID:   "MCP-DIFF-011",
+				CWE:      "CWE-918",
+				Severity: sev,
+				Target:   cur.Name,
+				Title:    "MCP Endpoint Targets Cloud Metadata, Internal SSRF Host, or Dangerous Scheme",
+				Detail:   reason,
+				After:    redactURL(cur.URL),
+			})
+		}
 		if u, err := url.Parse(strings.TrimSpace(cur.URL)); err == nil {
 			var fields []string
 			if u.User != nil {
@@ -538,15 +550,22 @@ func compareTools(rep *DiffReport, before, after map[string]snapshot.ToolEntry) 
 	for _, name := range names {
 		cur := after[name]
 		prev, existed := before[name]
+		curUni := combineUnicodeReports(InspectHiddenUnicode(cur.Description), InspectHiddenUnicode(cur.Name))
+		curInj := rePromptInjection.MatchString(stripZeroWidth(cur.Description)) ||
+			(curUni.DecodedTags != "" && rePromptInjection.MatchString(curUni.DecodedTags))
 		if !existed {
-			if rePromptInjection.MatchString(stripZeroWidth(cur.Description)) || hasHiddenUnicode(cur.Description) || hasHiddenUnicode(cur.Name) {
+			if curInj || curUni.Detected {
+				detail := "newly added tool description matches prompt-override or exfiltration indicator"
+				if curUni.Detected && !curInj {
+					detail = "newly added tool metadata embeds invisible/bidi/tag-plane Unicode control characters"
+				}
 				rep.add(Finding{
 					RuleID:   "MCP-DIFF-005",
 					CWE:      "CWE-77",
 					Severity: "CRITICAL",
 					Target:   name,
 					Title:    "New MCP Tool Contains Prompt-Injection / Override Language",
-					Detail:   "newly added tool description matches prompt-override or exfiltration indicator",
+					Detail:   formatUnicodeDetail(detail, curUni),
 					After:    truncate(cur.Description, 140),
 				})
 			} else {
@@ -565,15 +584,18 @@ func compareTools(rep *DiffReport, before, after map[string]snapshot.ToolEntry) 
 		if prev.Digest == cur.Digest {
 			continue
 		}
+		prevUni := combineUnicodeReports(InspectHiddenUnicode(prev.Description), InspectHiddenUnicode(prev.Name))
+		prevInj := rePromptInjection.MatchString(stripZeroWidth(prev.Description)) ||
+			(prevUni.DecodedTags != "" && rePromptInjection.MatchString(prevUni.DecodedTags))
 		sev := "HIGH"
 		title := "MCP Tool Definition Changed (Potential Rug Pull)"
 		detail := fmt.Sprintf("tool digest changed (%s -> %s)", shortHash(prev.Digest), shortHash(cur.Digest))
-		if (rePromptInjection.MatchString(stripZeroWidth(cur.Description)) && !rePromptInjection.MatchString(stripZeroWidth(prev.Description))) ||
-			(hasHiddenUnicode(cur.Description) && !hasHiddenUnicode(prev.Description)) ||
-			(hasHiddenUnicode(cur.Name) && !hasHiddenUnicode(prev.Name)) {
+		if (curInj && !prevInj) ||
+			(curUni.Detected && !prevUni.Detected) ||
+			(curUni.DecodedTags != "" && curUni.DecodedTags != prevUni.DecodedTags) {
 			sev = "CRITICAL"
 			title = "MCP Tool Rug Pull With Prompt-Injection Indicator"
-			detail = "updated tool description introduced prompt-override or exfiltration language"
+			detail = formatUnicodeDetail("updated tool description introduced prompt-override or exfiltration language", curUni)
 		}
 		rep.add(Finding{
 			RuleID:   "MCP-DIFF-005",

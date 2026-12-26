@@ -156,3 +156,128 @@ func TestOpenCodeArrayCommandAndClaudeProjectsAndPins(t *testing.T) {
 		t.Fatal("expected overlong/truncated sha256 pin rejected")
 	}
 }
+
+func TestZedWindsurfGeminiAndCodexTOML(t *testing.T) {
+	// 1. Zed context_servers with nested command object (must retain env key names only, never values).
+	zedRaw := []byte(`{
+		"context_servers": {
+			"local-zed": {
+				"command": {
+					"path": "npx",
+					"args": ["-y", "@acme/zed-mcp@1.0.0"],
+					"env": {"ZED_API_KEY": "sk-zed-never-stored"}
+				},
+				"args": ["--root", "/repo"]
+			},
+			"remote-zed": {
+				"url": "https://zed.example.com/mcp",
+				"headers": {"Authorization": "Bearer zed-secret"}
+			}
+		}
+	}`)
+	zs, err := ParseBytes(zedRaw)
+	if err != nil {
+		t.Fatalf("Zed context_servers parse failed: %v", err)
+	}
+	if zs.Format != FormatLocal || len(zs.Servers) != 2 {
+		t.Fatalf("unexpected Zed snapshot: %+v", zs)
+	}
+	lz := zs.Servers["local-zed"]
+	if lz.Command != "npx" || len(lz.Args) != 4 || lz.Args[0] != "-y" || lz.Args[3] != "/repo" {
+		t.Fatalf("unexpected Zed command/args: cmd=%q args=%v", lz.Command, lz.Args)
+	}
+	if len(lz.EnvKeys) != 1 || lz.EnvKeys[0] != "ZED_API_KEY" {
+		t.Fatalf("unexpected Zed env keys: %v", lz.EnvKeys)
+	}
+	rz := zs.Servers["remote-zed"]
+	if rz.URL != "https://zed.example.com/mcp" || len(rz.HeaderKeys) != 1 || rz.HeaderKeys[0] != "Authorization" {
+		t.Fatalf("unexpected Zed remote entry: %+v", rz)
+	}
+
+	// 2. Windsurf / Gemini CLI URL & header field aliases (serverUrl, httpUrl, endpoint, http_headers).
+	aliasesRaw := []byte(`{
+		"mcpServers": {
+			"ws": {"serverUrl": "https://ws.example.com/mcp", "http_headers": {"X-Api-Key": "secret-ws"}},
+			"gm": {"httpUrl": "https://gm.example.com/mcp", "headers": {"X-Auth": "secret-gm"}},
+			"ep": {"endpoint": "https://ep.example.com/mcp"}
+		}
+	}`)
+	as, err := ParseBytes(aliasesRaw)
+	if err != nil {
+		t.Fatalf("aliases parse failed: %v", err)
+	}
+	if as.Servers["ws"].URL != "https://ws.example.com/mcp" || as.Servers["ws"].HeaderKeys[0] != "X-Api-Key" {
+		t.Fatalf("unexpected Windsurf entry: %+v", as.Servers["ws"])
+	}
+	if as.Servers["gm"].URL != "https://gm.example.com/mcp" || as.Servers["gm"].HeaderKeys[0] != "X-Auth" {
+		t.Fatalf("unexpected Gemini entry: %+v", as.Servers["gm"])
+	}
+	if as.Servers["ep"].URL != "https://ep.example.com/mcp" {
+		t.Fatalf("unexpected endpoint entry: %+v", as.Servers["ep"])
+	}
+
+	// 3. OpenAI Codex CLI config.toml (multiline args, env subtable, quoted server name, inline http_headers, dotted key).
+	tomlRaw := []byte(`
+model = "gpt-5"
+
+[mcp_servers.fs]
+command = "npx"
+args = [
+  "-y",
+  "@modelcontextprotocol/server-filesystem@1.0.0",
+  "/tmp/work" # trailing comment
+]
+env.NODE_EXTRA_CA_CERTS = "/tmp/ca.pem"
+
+[mcp_servers.fs.env]
+OPENAI_API_KEY = "sk-codex-super-secret"
+
+[mcp_servers."remote.api"]
+url = "https://api.example.com/mcp"
+http_headers = { "Authorization" = "Bearer codex-bearer-secret", "X-Tenant" = "acme" }
+
+[mcp_servers."remote.api".headers]
+X-Extra = "hdr-secret"
+`)
+	cs, err := ParseBytes(tomlRaw)
+	if err != nil {
+		t.Fatalf("Codex TOML parse failed: %v", err)
+	}
+	if cs.Format != FormatLocal || len(cs.Servers) != 2 {
+		t.Fatalf("unexpected Codex snapshot: %+v", cs)
+	}
+	fs := cs.Servers["fs"]
+	if fs.Command != "npx" || len(fs.Args) != 3 || fs.Args[2] != "/tmp/work" {
+		t.Fatalf("unexpected Codex fs command/args: cmd=%q args=%v", fs.Command, fs.Args)
+	}
+	if len(fs.EnvKeys) != 2 || fs.EnvKeys[0] != "NODE_EXTRA_CA_CERTS" || fs.EnvKeys[1] != "OPENAI_API_KEY" {
+		t.Fatalf("unexpected Codex fs envKeys: %v", fs.EnvKeys)
+	}
+	rem := cs.Servers["remote.api"]
+	if rem.URL != "https://api.example.com/mcp" || len(rem.HeaderKeys) != 3 {
+		t.Fatalf("unexpected Codex remote.api: %+v", rem)
+	}
+	// Ensure no raw secret value ever appears anywhere in parsed ServerEntry.
+	for _, secret := range []string{"sk-codex-super-secret", "codex-bearer-secret", "hdr-secret"} {
+		for _, srv := range cs.Servers {
+			if strings.Contains(srv.Command, secret) || strings.Contains(srv.URL, secret) {
+				t.Fatalf("raw secret %q leaked into ServerEntry %+v", secret, srv)
+			}
+			for _, a := range srv.Args {
+				if strings.Contains(a, secret) {
+					t.Fatalf("raw secret %q leaked into Args %v", secret, srv.Args)
+				}
+			}
+			for _, k := range append(append([]string(nil), srv.EnvKeys...), srv.HeaderKeys...) {
+				if strings.Contains(k, secret) {
+					t.Fatalf("raw secret %q leaked into keys %v", secret, k)
+				}
+			}
+		}
+	}
+
+	// 4. Invalid UTF-8 bytes must fail cleanly without panicking.
+	if _, err := ParseBytes([]byte{0xff, 0xfe, '[', 'm', 'c', 'p'}); err == nil {
+		t.Fatal("expected error for invalid UTF-8 input")
+	}
+}
